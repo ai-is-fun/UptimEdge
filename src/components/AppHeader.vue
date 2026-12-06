@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Sun, Moon, Monitor, RefreshCw, Menu, X } from '@lucide/vue'
+import { Sun, Moon, Monitor, RefreshCw, CalendarClock, Menu, X } from '@lucide/vue'
 import type { StatusPageLink } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
@@ -14,6 +14,9 @@ withDefaults(
     links?: StatusPageLink[]
     refreshing?: boolean
     showRefresh?: boolean
+    homeTo?: string
+    incidentsTo?: string
+    showIncidents?: boolean
   }>(),
   {
     title: 'UptimEdge',
@@ -21,6 +24,9 @@ withDefaults(
     links: () => [],
     refreshing: false,
     showRefresh: false,
+    homeTo: '/',
+    incidentsTo: '/incidents',
+    showIncidents: true,
   }
 )
 
@@ -68,7 +74,7 @@ const themeTitle = computed(() =>
       class="border-b border-slate-200/75 bg-white/85 backdrop-blur-md dark:border-white/10 dark:bg-[#0b0f17]/85"
     >
       <div class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4">
-        <RouterLink to="/" class="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5">
+        <RouterLink :to="homeTo" class="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5">
           <img
             v-if="logoUrl"
             :src="logoUrl"
@@ -88,18 +94,6 @@ const themeTitle = computed(() =>
         </RouterLink>
 
         <nav class="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
-          <RouterLink
-            to="/incidents"
-            class="hidden whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition md:inline-flex"
-            :class="
-              route.path === '/incidents'
-                ? 'bg-slate-900/5 text-slate-900 dark:bg-white/10 dark:text-white'
-                : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-            "
-          >
-            {{ t('nav.incidents') }}
-          </RouterLink>
-
           <template v-for="(item, idx) in links" :key="idx">
             <a
               :href="item.url"
@@ -116,10 +110,26 @@ const themeTitle = computed(() =>
             </a>
           </template>
 
+          <RouterLink
+            v-if="showIncidents"
+            :to="incidentsTo"
+            class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 transition sm:p-2"
+            :class="
+              route.path === '/incidents' || route.path.endsWith('/incidents')
+                ? 'bg-slate-900/5 text-slate-900 dark:bg-white/10 dark:text-white'
+                : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+            "
+            :title="t('nav.incidents')"
+            :aria-label="t('nav.incidents')"
+            data-testid="nav-incidents"
+          >
+            <CalendarClock class="h-4 w-4" aria-hidden="true" />
+          </RouterLink>
+
           <button
             v-if="showRefresh"
             type="button"
-            class="shrink-0 rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :title="t('nav.refresh')"
             :aria-label="t('nav.refresh')"
             :disabled="refreshing"
@@ -132,7 +142,7 @@ const themeTitle = computed(() =>
 
           <button
             type="button"
-            class="shrink-0 rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :title="themeTitle"
             :aria-label="themeTitle"
             @click="cycleTheme"
@@ -143,8 +153,9 @@ const themeTitle = computed(() =>
           </button>
 
           <button
+            v-if="links.length > 0"
             type="button"
-            class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :aria-label="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
             :title="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
             :aria-expanded="mobileMenuOpen"
@@ -158,23 +169,10 @@ const themeTitle = computed(() =>
     </header>
 
     <div
-      v-if="mobileMenuOpen"
+      v-if="mobileMenuOpen && links.length > 0"
       class="border-b border-slate-200/80 bg-white/95 px-3 py-3 shadow-sm backdrop-blur-md md:hidden dark:border-white/10 dark:bg-[#0b0f17]/95"
     >
       <div class="mx-auto flex max-w-5xl flex-col gap-1">
-        <RouterLink
-          to="/incidents"
-          class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition"
-          :class="
-            route.path === '/incidents'
-              ? 'bg-slate-900/5 text-slate-900 dark:bg-white/10 dark:text-white'
-              : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
-          "
-          @click="mobileMenuOpen = false"
-        >
-          {{ t('nav.incidents') }}
-        </RouterLink>
-
         <a
           v-for="(item, idx) in links"
           :key="idx"

@@ -282,6 +282,8 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
       :title="payload?.page.title || 'UptimEdge'"
       :logo-url="payload?.page.logoUrl"
       :links="payload?.page.links"
+      :home-to="slug ? `/s/${slug}` : '/'"
+      :incidents-to="slug ? `/s/${slug}/incidents` : '/incidents'"
       :refreshing="refreshing"
       :show-refresh="!authLocked && Boolean(payload)"
       @refresh="fetchStatusPage({ silent: true, force: true })"

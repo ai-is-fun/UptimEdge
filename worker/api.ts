@@ -6,8 +6,10 @@ import {
   type MonitorRecord,
   type NotificationChannel,
   type PublicMonitorInfo,
+  type PublicSiteInfoResponse,
   type PublicStatusPageResponse,
   type StatusPageRecord,
+  type WebDavBackupConfig,
 } from '@shared/types'
 import { clampIntervalSec, validateIntervalSec } from '@shared/interval'
 import {
@@ -47,6 +49,7 @@ import {
   saveGlobalSettings,
   toggleMonitorActive,
   toggleMonitorPinned,
+  updateWebDavBackupStatus,
   upsertMaintenance,
   upsertMonitor,
   upsertNotificationChannel,
@@ -55,6 +58,14 @@ import {
 } from './db/queries'
 import { ensureSchema } from './db/schema'
 import { listCustomSecretKeys, type Env } from './env'
+import {
+  deleteWebDavBackup,
+  downloadWebDavBackup,
+  listWebDavBackups,
+  sanitizeFilenamePrefix,
+  testWebDavConnection,
+  uploadBackupToWebDav,
+} from './webdav'
 import { buildNotificationVars, sendChannelNotification } from './notifier'
 import { applyMonitorOutcome, runDueChecks } from './scheduler'
 
@@ -158,6 +169,49 @@ async function handlePushHeartbeat(
     },
     { headers: CORS_HEADERS }
   )
+}
+
+// ---------------------------------------------------------------------------
+// Public Site & Landing Info API: GET /api/site
+// ---------------------------------------------------------------------------
+
+async function handlePublicSiteInfo(request: Request, env: Env): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS })
+  }
+  const db = await ensureSchema(env)
+  const [settings, allPages, defaultPage] = await Promise.all([
+    getGlobalSettings(db),
+    listStatusPages(db),
+    getDefaultStatusPage(db),
+  ])
+
+  const publicStatusPages = allPages
+    .filter((sp) => sp.published && !getEffectivePagePassword(sp.password, env))
+    .map((sp) => ({
+      slug: sp.slug,
+      title: sp.title,
+      description: sp.description,
+      isDefault: sp.isDefault,
+    }))
+
+  const defaultStatusPageSlug =
+    defaultPage && defaultPage.published && !getEffectivePagePassword(defaultPage.password, env)
+      ? defaultPage.slug
+      : (publicStatusPages[0]?.slug ?? null)
+
+  const payload: PublicSiteInfoResponse = {
+    homePageMode: settings.homePageMode,
+    defaultStatusPageSlug,
+    publicStatusPages,
+  }
+
+  return json(payload, {
+    headers: {
+      ...CORS_HEADERS,
+      'Cache-Control': 'no-cache',
+    },
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -819,6 +873,156 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
     return json({ ok: true })
   }
 
+  // WebDAV cloud backup routes
+  const mergeWebDavDraft = (
+    saved: WebDavBackupConfig,
+    draft?: Partial<WebDavBackupConfig>
+  ): WebDavBackupConfig => {
+    if (!draft || typeof draft !== 'object') return saved
+    const intervalRaw =
+      draft.autoBackupIntervalHours !== undefined
+        ? Number(draft.autoBackupIntervalHours)
+        : saved.autoBackupIntervalHours
+    const autoBackupIntervalHours = Number.isFinite(intervalRaw)
+      ? Math.max(0, Math.min(720, Math.round(intervalRaw)))
+      : saved.autoBackupIntervalHours
+    const maxRaw = draft.maxBackups !== undefined ? Number(draft.maxBackups) : saved.maxBackups
+    const maxBackups = Number.isFinite(maxRaw)
+      ? Math.max(0, Math.min(100, Math.round(maxRaw)))
+      : saved.maxBackups
+
+    return {
+      enabled: autoBackupIntervalHours > 0,
+      url: typeof draft.url === 'string' ? draft.url.trim() : saved.url,
+      username: typeof draft.username === 'string' ? draft.username.trim() : saved.username,
+      password: typeof draft.password === 'string' ? draft.password : saved.password,
+      filenamePrefix:
+        typeof draft.filenamePrefix === 'string' && draft.filenamePrefix.trim()
+          ? sanitizeFilenamePrefix(draft.filenamePrefix)
+          : saved.filenamePrefix,
+      autoBackupIntervalHours,
+      maxBackups,
+      lastBackupAt: saved.lastBackupAt,
+      lastBackupStatus: saved.lastBackupStatus,
+      lastBackupMessage: saved.lastBackupMessage,
+    }
+  }
+
+  if (path === '/api/admin/backup/webdav/config' && request.method === 'PUT') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig> }>(request)
+    if (!body?.webdav || typeof body.webdav !== 'object') {
+      return json({ error: 'webdav config payload is required' }, { status: 400 })
+    }
+    const saved = await saveGlobalSettings(db, { webdav: body.webdav })
+    return json({ ok: true, webdav: saved.webdav })
+  }
+
+  if (path === '/api/admin/backup/webdav/test' && request.method === 'POST') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig> }>(request)
+    const current = await getGlobalSettings(db)
+    const cfg = mergeWebDavDraft(current.webdav, body?.webdav)
+    if (!cfg.url.trim()) {
+      return json({ error: 'WebDAV URL is required' }, { status: 400 })
+    }
+    try {
+      const result = await testWebDavConnection(cfg, env)
+      return json(result)
+    } catch (err: unknown) {
+      return json({
+        ok: false,
+        status: 0,
+        message: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  if (path === '/api/admin/backup/webdav/push' && request.method === 'POST') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig>; save?: boolean }>(request)
+    let current = await getGlobalSettings(db)
+    if (body?.save && body.webdav) {
+      current = await saveGlobalSettings(db, { webdav: body.webdav })
+    }
+    const cfg = mergeWebDavDraft(current.webdav, body?.webdav)
+    if (!cfg.url.trim()) {
+      return json({ error: 'WebDAV URL is required' }, { status: 400 })
+    }
+    const nowSec = Math.floor(Date.now() / 1000)
+    try {
+      const backup = await exportFullBackup(db)
+      const res = await uploadBackupToWebDav(cfg, backup, env)
+      const webdav = await updateWebDavBackupStatus(db, {
+        lastBackupAt: nowSec,
+        lastBackupStatus: 'ok',
+        lastBackupMessage: res.filename,
+      })
+      return json({ ok: true, ...res, webdav })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      const webdav = await updateWebDavBackupStatus(db, {
+        lastBackupAt: current.webdav.lastBackupAt,
+        lastBackupStatus: 'error',
+        lastBackupMessage: msg,
+      })
+      return json({ error: msg, webdav }, { status: 502 })
+    }
+  }
+
+  if (path === '/api/admin/backup/webdav/list' && request.method === 'POST') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig> }>(request)
+    const current = await getGlobalSettings(db)
+    const cfg = mergeWebDavDraft(current.webdav, body?.webdav)
+    if (!cfg.url.trim()) {
+      return json({ error: 'WebDAV URL is required' }, { status: 400 })
+    }
+    try {
+      const files = await listWebDavBackups(cfg, env)
+      return json({ ok: true, files })
+    } catch (err: unknown) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 })
+    }
+  }
+
+  if (path === '/api/admin/backup/webdav/restore' && request.method === 'POST') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig>; filename?: string }>(
+      request
+    )
+    if (!body?.filename?.trim()) {
+      return json({ error: 'Backup filename is required' }, { status: 400 })
+    }
+    const current = await getGlobalSettings(db)
+    const cfg = mergeWebDavDraft(current.webdav, body.webdav)
+    if (!cfg.url.trim()) {
+      return json({ error: 'WebDAV URL is required' }, { status: 400 })
+    }
+    try {
+      const payload = await downloadWebDavBackup(cfg, body.filename, env)
+      await importFullBackup(db, payload)
+      return json({ ok: true })
+    } catch (err: unknown) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 })
+    }
+  }
+
+  if (path === '/api/admin/backup/webdav/delete' && request.method === 'POST') {
+    const body = await readJson<{ webdav?: Partial<WebDavBackupConfig>; filename?: string }>(
+      request
+    )
+    if (!body?.filename?.trim()) {
+      return json({ error: 'Backup filename is required' }, { status: 400 })
+    }
+    const current = await getGlobalSettings(db)
+    const cfg = mergeWebDavDraft(current.webdav, body.webdav)
+    if (!cfg.url.trim()) {
+      return json({ error: 'WebDAV URL is required' }, { status: 400 })
+    }
+    try {
+      await deleteWebDavBackup(cfg, body.filename, env)
+      return json({ ok: true })
+    } catch (err: unknown) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 })
+    }
+  }
+
   if (path === '/api/admin/clear-all-heartbeats' && request.method === 'POST') {
     await clearMonitorHeartbeats(db)
     return json({ ok: true })
@@ -840,6 +1044,11 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     const pushMatch = /^\/api\/push\/([^/]+)$/.exec(path)
     if (pushMatch) {
       return await handlePushHeartbeat(request, url, decodeURIComponent(pushMatch[1]), env)
+    }
+
+    // Public site & landing info: /api/site
+    if (path === '/api/site') {
+      return await handlePublicSiteInfo(request, env)
     }
 
     // Public default status page: /api/status

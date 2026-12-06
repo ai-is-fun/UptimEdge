@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2 } from '@lucide/vue'
+import { Plus, Trash2, FolderPlus } from '@lucide/vue'
 import type {
   MonitorRecord,
   StatusPageGroup,
@@ -24,8 +24,35 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const activeTab = ref('basic')
+const importGroupValue = ref<string | null>(null)
 const monitorOptions = computed(() =>
   props.monitors.map((m) => ({ label: m.groupName ? `${m.groupName} / ${m.name}` : m.name, value: m.id }))
+)
+
+const availableMonitorGroups = computed(() => {
+  const byKey = new Map<string, { key: string; name: string; monitorIds: string[] }>()
+  for (const m of props.monitors) {
+    const rawGroup = m.groupName.trim()
+    const key = rawGroup || '__ungrouped__'
+    const name = rawGroup || t('admin.monitors.ungrouped')
+    const existing = byKey.get(key)
+    if (existing) {
+      existing.monitorIds.push(m.id)
+    } else {
+      byKey.set(key, { key, name, monitorIds: [m.id] })
+    }
+  }
+  return Array.from(byKey.values()).map((entry) => ({
+    ...entry,
+    count: entry.monitorIds.length,
+  }))
+})
+
+const importGroupOptions = computed(() =>
+  availableMonitorGroups.value.map((g) => ({
+    label: `${g.name} (${g.count})`,
+    value: g.key,
+  }))
 )
 
 const slug = ref('')
@@ -51,6 +78,7 @@ watch(
     if (!isOpen) return
     formError.value = ''
     activeTab.value = 'basic'
+    importGroupValue.value = null
     if (page) {
       slug.value = page.slug
       title.value = page.title
@@ -86,6 +114,30 @@ watch(
 
 function addGroup() {
   groups.value.push({ name: t('admin.statusPageForm.defaultGroupName', { index: groups.value.length + 1 }), monitorIds: [] })
+}
+
+function importMonitorGroup(groupKey: string | null) {
+  if (!groupKey) return
+  const found = availableMonitorGroups.value.find((g) => g.key === groupKey)
+  if (!found) {
+    importGroupValue.value = null
+    return
+  }
+  const existing = groups.value.find(
+    (g) => g.name.trim().toLowerCase() === found.name.trim().toLowerCase()
+  )
+  if (existing) {
+    existing.monitorIds = Array.from(new Set([...existing.monitorIds, ...found.monitorIds]))
+  } else {
+    groups.value.push({ name: found.name, monitorIds: [...found.monitorIds] })
+  }
+  importGroupValue.value = null
+}
+
+function importAllMonitorGroups() {
+  for (const g of availableMonitorGroups.value) {
+    importMonitorGroup(g.key)
+  }
 }
 
 async function handleSave() {
@@ -187,6 +239,32 @@ async function handleSave() {
               <p class="text-[11px] text-slate-400">{{ t('admin.statusPageForm.monitorGroupsHint') }}</p>
               <NButton size="tiny" text type="primary" class="shrink-0" @click="addGroup">
                 <Plus class="mr-1 h-3.5 w-3.5" /> {{ t('admin.statusPageForm.addGroup') }}
+              </NButton>
+            </div>
+            <div
+              v-if="availableMonitorGroups.length > 0"
+              class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+            >
+              <div class="min-w-0 flex-1">
+                <NSelect
+                  v-model:value="importGroupValue"
+                  filterable
+                  clearable
+                  size="small"
+                  :options="importGroupOptions"
+                  :placeholder="t('admin.statusPageForm.importGroupPlaceholder')"
+                  data-testid="status-page-import-group-select"
+                  @update:value="importMonitorGroup"
+                />
+              </div>
+              <NButton
+                size="small"
+                secondary
+                data-testid="status-page-import-all-groups-btn"
+                @click="importAllMonitorGroups"
+              >
+                <template #icon><FolderPlus class="h-3.5 w-3.5" /></template>
+                {{ t('admin.statusPageForm.importAllGroups') }}
               </NButton>
             </div>
             <div

@@ -32,7 +32,7 @@ withDefaults(
         >
           UptimEdge
         </a>
-        {{ t('footer.poweredBySuffix') }}
+        <template v-if="t('footer.poweredBySuffix')"> {{ t('footer.poweredBySuffix') }}</template>
       </p>
     </div>
   </footer>

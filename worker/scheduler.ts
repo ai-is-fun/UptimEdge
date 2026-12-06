@@ -2,16 +2,19 @@ import pLimit from 'p-limit'
 import { STATUS, type CheckExecutionResult, type MonitorRecord, type MonitorStatusCode } from '@shared/types'
 import { executeMonitorCheck, getWorkerLocation } from './checker'
 import {
+  exportFullBackup,
   getActiveMaintenanceMonitorIds,
   getChannelsForMonitor,
   getGlobalSettings,
   listMonitors,
   pruneOldData,
   recordCheckOutcome,
+  updateWebDavBackupStatus,
 } from './db/queries'
 import { ensureSchema } from './db/schema'
 import type { Env } from './env'
 import { buildNotificationVars, dispatchMonitorNotifications } from './notifier'
+import { uploadBackupToWebDav } from './webdav'
 
 export type SchedulerRunSummary = {
   location: string
@@ -269,6 +272,35 @@ export async function runDueChecks(
     await pruneOldData(db, settings.heartbeatRetentionDays).catch((err) => {
       console.log('Prune error:', err)
     })
+  }
+
+  // Scheduled WebDAV cloud backup when enabled and due
+  if (
+    !options.monitorIds &&
+    settings.webdav.enabled &&
+    settings.webdav.url.trim() &&
+    settings.webdav.autoBackupIntervalHours > 0
+  ) {
+    const intervalSec = settings.webdav.autoBackupIntervalHours * 3600
+    if (nowSec - settings.webdav.lastBackupAt >= intervalSec) {
+      try {
+        const backup = await exportFullBackup(db)
+        const res = await uploadBackupToWebDav(settings.webdav, backup, env)
+        await updateWebDavBackupStatus(db, {
+          lastBackupAt: nowSec,
+          lastBackupStatus: 'ok',
+          lastBackupMessage: res.filename,
+        })
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.log('Scheduled WebDAV backup error:', msg)
+        await updateWebDavBackupStatus(db, {
+          lastBackupAt: settings.webdav.lastBackupAt,
+          lastBackupStatus: 'error',
+          lastBackupMessage: msg,
+        }).catch(() => {})
+      }
+    }
   }
 
   return {

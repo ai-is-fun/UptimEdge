@@ -11,6 +11,9 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   Copy,
   Download,
   ExternalLink,
@@ -26,6 +29,7 @@ import {
   Pin,
   PinOff,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   Search,
@@ -49,6 +53,8 @@ import {
   type MonitorRecord,
   type NotificationChannel,
   type StatusPageRecord,
+  type WebDavBackupConfig,
+  type WebDavBackupFile,
 } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import {
@@ -66,6 +72,7 @@ import {
   NLayoutHeader,
   NLayoutSider,
   NMenu,
+  NSelect,
   NSpin,
   NStatistic,
   NTag,
@@ -75,6 +82,7 @@ import {
 import { useAdminFeedback } from '@/composables/useAdminFeedback'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
 import { formatDateTime, formatDuration } from '@/utils/time'
+import { buildTimezoneOptions } from '@/utils/timezones'
 import { codeToCountry } from '@/utils/iata'
 import StatusBadge from '@/components/StatusBadge.vue'
 import HeartbeatBar from '@/components/HeartbeatBar.vue'
@@ -137,12 +145,29 @@ const monitors = ref<AdminMonitorOverviewItem[]>([])
 const notificationChannels = ref<NotificationChannel[]>([])
 const statusPages = ref<StatusPageRecord[]>([])
 const maintenances = ref<MaintenanceRecord[]>([])
+function createDefaultWebDavConfig(): WebDavBackupConfig {
+  return {
+    enabled: false,
+    url: '',
+    username: '',
+    password: '',
+    filenamePrefix: 'uptimedge-backup',
+    autoBackupIntervalHours: 0,
+    maxBackups: 10,
+    lastBackupAt: 0,
+    lastBackupStatus: '',
+    lastBackupMessage: '',
+  }
+}
+
 const settings = ref<GlobalSettings>({
   timezone: 'UTC',
   heartbeatRetentionDays: 14,
   defaultStatusPageSlug: 'default',
+  homePageMode: 'landing',
   groupOrder: [],
   pinnedGroups: [],
+  webdav: createDefaultWebDavConfig(),
 })
 const secretKeys = ref<string[]>([])
 const globalSitePasswordSet = ref(false)
@@ -171,9 +196,17 @@ const editingPage = ref<StatusPageRecord | null>(null)
 const maintModalOpen = ref(false)
 const editingMaint = ref<MaintenanceRecord | null>(null)
 
-// Settings form
+// Settings & WebDAV Backup state
 const savingSettings = ref(false)
 const importFileInput = ref<HTMLInputElement | null>(null)
+const savingWebdav = ref(false)
+const testingWebdav = ref(false)
+const backingUpWebdav = ref(false)
+const loadingWebdavFiles = ref(false)
+const restoringWebdavFile = ref<string | null>(null)
+const deletingWebdavFile = ref<string | null>(null)
+const webdavFiles = ref<WebDavBackupFile[]>([])
+const webdavFilesLoaded = ref(false)
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 let syncingDashboard = false
@@ -257,7 +290,15 @@ async function loadDashboard(silent = false): Promise<boolean> {
     notificationChannels.value = data.notificationChannels
     statusPages.value = data.statusPages
     maintenances.value = data.maintenances
-    settings.value = data.settings
+    settings.value = {
+      ...data.settings,
+      groupOrder: data.settings.groupOrder ?? [],
+      pinnedGroups: data.settings.pinnedGroups ?? [],
+      webdav: {
+        ...createDefaultWebDavConfig(),
+        ...(data.settings.webdav ?? {}),
+      },
+    }
     secretKeys.value = data.secretKeys
     globalSitePasswordSet.value = data.globalSitePasswordSet
 
@@ -955,6 +996,35 @@ async function removeMaint(m: MaintenanceRecord) {
 }
 
 // Settings & Backup
+const timezoneOptions = computed(() => buildTimezoneOptions(settings.value.timezone))
+
+const homeModeOptions = computed(() => [
+  { label: t('admin.settings.homeModeLanding'), value: 'landing' },
+  { label: t('admin.settings.homeModeStatus'), value: 'status' },
+])
+
+const publicStatusPageUrl = computed(() => {
+  if (settings.value.homePageMode === 'status') return '/'
+  const def = statusPages.value.find((s) => s.isDefault)
+  const slug = def?.slug || settings.value.defaultStatusPageSlug || 'default'
+  return `/s/${slug}`
+})
+
+const webdavScheduleOptions = computed(() => [
+  { label: t('admin.settings.webdavAutoOff'), value: 0 },
+  { label: t('admin.settings.webdavAuto6h'), value: 6 },
+  { label: t('admin.settings.webdavAuto12h'), value: 12 },
+  { label: t('admin.settings.webdavAuto24h'), value: 24 },
+  { label: t('admin.settings.webdavAuto168h'), value: 168 },
+])
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 async function saveSettings() {
   savingSettings.value = true
   try {
@@ -962,14 +1032,208 @@ async function saveSettings() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify(settings.value),
+      body: JSON.stringify({
+        timezone: settings.value.timezone,
+        heartbeatRetentionDays: settings.value.heartbeatRetentionDays,
+        defaultStatusPageSlug: settings.value.defaultStatusPageSlug,
+        homePageMode: settings.value.homePageMode,
+      }),
     })
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const data = (await resp.json().catch(() => ({}))) as { settings?: GlobalSettings; error?: string }
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`)
+    if (data.settings) {
+      settings.value.timezone = data.settings.timezone
+      settings.value.heartbeatRetentionDays = data.settings.heartbeatRetentionDays
+      settings.value.defaultStatusPageSlug = data.settings.defaultStatusPageSlug
+      settings.value.homePageMode = data.settings.homePageMode
+    }
     toast.success(t('admin.toast.settingsSaved'))
   } catch (e: unknown) {
     toast.error(e instanceof Error ? e.message : t('admin.toast.saveFailed'))
   } finally {
     savingSettings.value = false
+  }
+}
+
+async function saveWebdavConfig() {
+  savingWebdav.value = true
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as {
+      webdav?: WebDavBackupConfig
+      error?: string
+    }
+    if (!resp.ok || !data.webdav) throw new Error(data.error || `HTTP ${resp.status}`)
+    settings.value.webdav = data.webdav
+    toast.success(t('admin.toast.webdavSaved'))
+  } catch (e: unknown) {
+    toast.error(e instanceof Error ? e.message : t('admin.toast.saveFailed'))
+  } finally {
+    savingWebdav.value = false
+  }
+}
+
+async function testWebdav() {
+  testingWebdav.value = true
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean
+      status?: number
+      message?: string
+      error?: string
+    }
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.message || data.error || `HTTP ${resp.status}`)
+    }
+    toast.success(t('admin.toast.webdavTestSuccess', { status: data.status ?? 200 }))
+  } catch (e: unknown) {
+    toast.error(
+      t('admin.toast.webdavTestFailed', {
+        reason: e instanceof Error ? e.message : String(e),
+      })
+    )
+  } finally {
+    testingWebdav.value = false
+  }
+}
+
+async function fetchWebdavFiles(silent = false) {
+  loadingWebdavFiles.value = true
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/list', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as {
+      files?: WebDavBackupFile[]
+      error?: string
+    }
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`)
+    webdavFiles.value = data.files ?? []
+    webdavFilesLoaded.value = true
+  } catch (e: unknown) {
+    if (!silent) {
+      toast.error(
+        t('admin.toast.webdavListFailed', {
+          reason: e instanceof Error ? e.message : String(e),
+        })
+      )
+    }
+  } finally {
+    loadingWebdavFiles.value = false
+  }
+}
+
+async function backupToWebdav() {
+  backingUpWebdav.value = true
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav, save: true }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean
+      filename?: string
+      webdav?: WebDavBackupConfig
+      error?: string
+    }
+    if (data.webdav) {
+      settings.value.webdav = data.webdav
+    }
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`)
+    toast.success(t('admin.toast.webdavBackupSuccess', { filename: data.filename ?? '' }))
+    if (webdavFilesLoaded.value) {
+      await fetchWebdavFiles(true)
+    }
+  } catch (e: unknown) {
+    toast.error(
+      t('admin.toast.webdavBackupFailed', {
+        reason: e instanceof Error ? e.message : String(e),
+      })
+    )
+  } finally {
+    backingUpWebdav.value = false
+  }
+}
+
+async function restoreFromWebdav(filename: string) {
+  if (
+    !(await toast.confirm({
+      title: t('admin.confirm.restoreWebdavTitle'),
+      content: t('admin.confirm.restoreWebdav', { filename }),
+      positiveText: t('admin.settings.webdavRestore'),
+    }))
+  ) {
+    return
+  }
+  restoringWebdavFile.value = filename
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav, filename }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`)
+    toast.success(t('admin.toast.webdavRestoreSuccess', { filename }))
+    await loadDashboard()
+  } catch (e: unknown) {
+    toast.error(
+      t('admin.toast.webdavRestoreFailed', {
+        reason: e instanceof Error ? e.message : String(e),
+      })
+    )
+  } finally {
+    restoringWebdavFile.value = null
+  }
+}
+
+async function deleteRemoteWebdavFile(filename: string) {
+  if (
+    !(await toast.confirm({
+      title: t('admin.confirm.deleteWebdavTitle'),
+      content: t('admin.confirm.deleteWebdav', { filename }),
+      positiveText: t('admin.delete'),
+    }))
+  ) {
+    return
+  }
+  deletingWebdavFile.value = filename
+  try {
+    const resp = await fetch('/api/admin/backup/webdav/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ webdav: settings.value.webdav, filename }),
+    })
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`)
+    webdavFiles.value = webdavFiles.value.filter((f) => f.name !== filename)
+    toast.success(t('admin.toast.webdavDeleteSuccess', { filename }))
+  } catch (e: unknown) {
+    toast.error(
+      t('admin.toast.webdavDeleteFailed', {
+        reason: e instanceof Error ? e.message : String(e),
+      })
+    )
+  } finally {
+    deletingWebdavFile.value = null
   }
 }
 
@@ -1161,7 +1425,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
 
           <RouterLink
             v-if="isSmUp"
-            to="/"
+            :to="publicStatusPageUrl"
             class="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :title="t('admin.header.publicStatusPage')"
             :aria-label="t('admin.header.publicStatusPage')"
@@ -1729,14 +1993,14 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                     <NTag v-if="!sp.published" size="small" round :bordered="false">{{ t('admin.statusPages.draftBadge') }}</NTag>
                   </div>
                 </div>
-                <div class="mt-1 font-mono text-xs text-slate-500">/status/{{ sp.slug }}</div>
+                <div class="mt-1 font-mono text-xs text-slate-500">/s/{{ sp.slug }}</div>
                 <p v-if="sp.description" class="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{{ sp.description }}</p>
                 <div class="mt-3 text-xs text-slate-400">
                   {{ sp.groups.length > 0 ? t('admin.statusPages.customGroupsCount', { count: sp.groups.length }, sp.groups.length) : t('admin.statusPages.allActiveMonitors') }}
                 </div>
                 <template #action>
                   <div class="flex items-center justify-between gap-2">
-                    <RouterLink :to="sp.isDefault ? '/' : `/status/${sp.slug}`" class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400">
+                    <RouterLink :to="`/s/${sp.slug}`" class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400">
                       <span>{{ t('admin.statusPages.openPage') }}</span>
                       <ExternalLink class="h-3 w-3" />
                     </RouterLink>
@@ -1852,11 +2116,25 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
               <div class="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.timezoneLabel') }}</label>
-                  <NInput v-model:value="settings.timezone" :placeholder="t('admin.settings.timezonePlaceholder')" />
+                  <NSelect
+                    v-model:value="settings.timezone"
+                    filterable
+                    :options="timezoneOptions"
+                    :placeholder="t('admin.settings.timezonePlaceholder')"
+                    data-testid="timezone-select"
+                  />
                 </div>
                 <div>
                   <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.retentionLabel') }}</label>
                   <NInputNumber v-model:value="settings.heartbeatRetentionDays" :min="1" :max="90" :precision="0" class="w-full" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.homeModeLabel') }}</label>
+                  <NSelect
+                    v-model:value="settings.homePageMode"
+                    :options="homeModeOptions"
+                    data-testid="home-mode-select"
+                  />
                 </div>
               </div>
               <div class="mt-4 flex justify-end">
@@ -1894,6 +2172,196 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                   <template #icon><Trash2 class="h-4 w-4" /></template>
                   {{ t('admin.settings.clearAllHeartbeats') }}
                 </NButton>
+              </div>
+            </NCard>
+
+            <NCard :bordered="true">
+              <template #header>
+                <div class="flex items-center gap-2">
+                  <Cloud class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>{{ t('admin.settings.webdavTitle') }}</span>
+                </div>
+              </template>
+              <p class="text-xs text-slate-500 dark:text-slate-400">{{ t('admin.settings.webdavDesc') }}</p>
+
+              <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                <div class="sm:col-span-2">
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavUrl') }}</label>
+                  <NInput
+                    v-model:value="settings.webdav.url"
+                    :placeholder="t('admin.settings.webdavUrlPlaceholder')"
+                    data-testid="webdav-url-input"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavUsername') }}</label>
+                  <NInput
+                    v-model:value="settings.webdav.username"
+                    :placeholder="t('admin.settings.webdavUsernamePlaceholder')"
+                    data-testid="webdav-user-input"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavPassword') }}</label>
+                  <NInput
+                    v-model:value="settings.webdav.password"
+                    type="password"
+                    show-password-on="click"
+                    autocomplete="new-password"
+                    :placeholder="t('admin.settings.webdavPasswordPlaceholder')"
+                    data-testid="webdav-pass-input"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavPrefix') }}</label>
+                  <NInput
+                    v-model:value="settings.webdav.filenamePrefix"
+                    placeholder="uptimedge-backup"
+                    data-testid="webdav-prefix-input"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavMaxBackups') }}</label>
+                  <NInputNumber
+                    v-model:value="settings.webdav.maxBackups"
+                    :min="0"
+                    :max="100"
+                    :precision="0"
+                    class="w-full"
+                    data-testid="webdav-max-input"
+                  />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.webdavAutoInterval') }}</label>
+                  <NSelect
+                    v-model:value="settings.webdav.autoBackupIntervalHours"
+                    :options="webdavScheduleOptions"
+                    data-testid="webdav-auto-select"
+                  />
+                </div>
+              </div>
+
+              <div v-if="secretKeys.length > 0" class="mt-3 text-[11px] text-slate-400">
+                {{ t('admin.monitorForm.availableSecrets') }}
+                <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1 font-mono" :bordered="false">
+                  ${{ '{' + k + '}' }}
+                </NTag>
+              </div>
+
+              <div
+                v-if="settings.webdav.lastBackupStatus"
+                class="mt-3 rounded-lg px-3 py-2 text-xs"
+                :class="
+                  settings.webdav.lastBackupStatus === 'ok'
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-red-500/10 text-red-700 dark:text-red-300'
+                "
+                data-testid="webdav-last-status"
+              >
+                {{
+                  settings.webdav.lastBackupStatus === 'ok'
+                    ? t('admin.settings.webdavLastBackupOk', {
+                        time: formatDateTime(settings.webdav.lastBackupAt, locale),
+                        detail: settings.webdav.lastBackupMessage,
+                      })
+                    : t('admin.settings.webdavLastBackupError', {
+                        detail: settings.webdav.lastBackupMessage,
+                      })
+                }}
+              </div>
+
+              <div class="mt-4 flex flex-wrap items-center gap-2">
+                <NButton
+                  secondary
+                  :loading="testingWebdav"
+                  :disabled="!settings.webdav.url.trim()"
+                  data-testid="webdav-test-btn"
+                  @click="testWebdav"
+                >
+                  <template #icon><Plug class="h-4 w-4" /></template>
+                  {{ t('admin.settings.webdavTest') }}
+                </NButton>
+                <NButton
+                  secondary
+                  :loading="savingWebdav"
+                  data-testid="webdav-save-btn"
+                  @click="saveWebdavConfig"
+                >
+                  <template #icon><Check class="h-4 w-4" /></template>
+                  {{ t('admin.settings.webdavSave') }}
+                </NButton>
+                <NButton
+                  type="primary"
+                  :loading="backingUpWebdav"
+                  :disabled="!settings.webdav.url.trim()"
+                  data-testid="webdav-push-btn"
+                  @click="backupToWebdav"
+                >
+                  <template #icon><CloudUpload class="h-4 w-4" /></template>
+                  {{ t('admin.settings.webdavBackupNow') }}
+                </NButton>
+                <NButton
+                  secondary
+                  class="sm:ml-auto"
+                  :loading="loadingWebdavFiles"
+                  :disabled="!settings.webdav.url.trim()"
+                  data-testid="webdav-list-btn"
+                  @click="fetchWebdavFiles(false)"
+                >
+                  <template #icon><RefreshCw class="h-4 w-4" /></template>
+                  {{ t('admin.settings.webdavListFiles') }}
+                </NButton>
+              </div>
+
+              <div v-if="webdavFilesLoaded" class="mt-4 border-t border-slate-200/70 pt-4 dark:border-white/10">
+                <div class="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {{ t('admin.settings.webdavRemoteFiles') }}
+                </div>
+                <div
+                  v-if="webdavFiles.length === 0"
+                  class="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400 dark:border-white/10"
+                >
+                  {{ t('admin.settings.webdavNoFiles') }}
+                </div>
+                <div v-else class="divide-y divide-slate-200/70 rounded-lg border border-slate-200/70 dark:divide-white/10 dark:border-white/10">
+                  <div
+                    v-for="file in webdavFiles"
+                    :key="file.name"
+                    data-testid="webdav-file-row"
+                    class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate font-mono font-medium text-slate-800 dark:text-slate-100">{{ file.name }}</div>
+                      <div class="tabular-nums mt-0.5 text-[11px] text-slate-400">
+                        <span>{{ formatBytes(file.size) }}</span>
+                        <span v-if="file.lastModified"> · {{ formatDateTime(file.lastModified, locale) }}</span>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1.5">
+                      <NButton
+                        size="tiny"
+                        secondary
+                        :loading="restoringWebdavFile === file.name"
+                        data-testid="webdav-restore-btn"
+                        @click="restoreFromWebdav(file.name)"
+                      >
+                        <template #icon><CloudDownload class="h-3.5 w-3.5" /></template>
+                        {{ t('admin.settings.webdavRestore') }}
+                      </NButton>
+                      <NButton
+                        size="tiny"
+                        secondary
+                        type="error"
+                        :loading="deletingWebdavFile === file.name"
+                        :aria-label="t('admin.delete')"
+                        data-testid="webdav-delete-btn"
+                        @click="deleteRemoteWebdavFile(file.name)"
+                      >
+                        <Trash2 class="h-3.5 w-3.5" />
+                      </NButton>
+                    </div>
+                  </div>
+                </div>
               </div>
             </NCard>
           </div>

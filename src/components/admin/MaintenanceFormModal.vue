@@ -39,7 +39,7 @@ const colorOptions = computed(() => [
 ])
 const pageOptions = computed(() => [
   { label: t('admin.maintenanceForm.allStatusPages'), value: '' },
-  ...props.statusPages.map((sp) => ({ label: `${sp.title} (/status/${sp.slug})`, value: sp.slug })),
+  ...props.statusPages.map((sp) => ({ label: `${sp.title} (/s/${sp.slug})`, value: sp.slug })),
 ])
 const monitorOptions = computed(() => props.monitors.map((m) => ({ label: m.name, value: m.id })))
 

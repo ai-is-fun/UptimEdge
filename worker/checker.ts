@@ -241,6 +241,12 @@ async function checkWithGlobalPing(
   const token = gpUrl.hostname
   const magic = gpUrl.searchParams.get('magic')
 
+  if (monitor.type === 'dns') {
+    throw new Error(
+      'Globalping proxy currently supports HTTP and TCP monitors; use worker://<region> or a custom proxy for DNS'
+    )
+  }
+
   let payload: Record<string, unknown>
   if (monitor.type === 'tcp') {
     const parsed = new URL('https://' + monitor.target.replace(/^https?:\/\//i, ''))
@@ -349,7 +355,7 @@ export async function executeMonitorCheck(
           throw new Error('REMOTE_CHECKER_DO binding is unavailable')
         }
         const hint = proxy.slice('worker://'.length)
-        const id = env.REMOTE_CHECKER_DO.idFromName(monitor.id)
+        const id = env.REMOTE_CHECKER_DO.idFromName(`${monitor.id}:${hint}`)
         const stub = env.REMOTE_CHECKER_DO.get(id, {
           locationHint: hint as DurableObjectLocationHint,
         })

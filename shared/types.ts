@@ -184,12 +184,46 @@ export type MaintenanceRecord = {
   createdAt: number
 }
 
+export type WebDavBackupConfig = {
+  enabled: boolean
+  url: string
+  username: string
+  password: string
+  filenamePrefix: string
+  autoBackupIntervalHours: number
+  maxBackups: number
+  lastBackupAt: number
+  lastBackupStatus: '' | 'ok' | 'error'
+  lastBackupMessage: string
+}
+
+export type WebDavBackupFile = {
+  name: string
+  size: number
+  lastModified: string
+}
+
+export type HomePageMode = 'landing' | 'status'
+
 export type GlobalSettings = {
   timezone: string
   heartbeatRetentionDays: number
   defaultStatusPageSlug: string
+  homePageMode: HomePageMode
   groupOrder: string[]
   pinnedGroups: string[]
+  webdav: WebDavBackupConfig
+}
+
+export type PublicSiteInfoResponse = {
+  homePageMode: HomePageMode
+  defaultStatusPageSlug: string | null
+  publicStatusPages: Array<{
+    slug: string
+    title: string
+    description: string
+    isDefault: boolean
+  }>
 }
 
 export type PublicStatusPageResponse = {

@@ -6,6 +6,7 @@ import {
   type FullBackupPayload,
   type GlobalSettings,
   type HeartbeatRecord,
+  type HomePageMode,
   type MaintenanceRecord,
   type MonitorConfigExtra,
   type MonitorRecord,
@@ -18,9 +19,11 @@ import {
   type StatusPageGroup,
   type StatusPageLink,
   type StatusPageRecord,
+  type WebDavBackupConfig,
 } from '@shared/types'
 import { clampIntervalSec, DEFAULT_INTERVAL_SEC } from '@shared/interval'
 import { generateRandomToken } from '../auth'
+import { DEFAULT_WEBDAV_CONFIG, sanitizeFilenamePrefix } from '../webdav'
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback
@@ -54,6 +57,55 @@ function normalizeStringList(raw: unknown): string[] {
   return out
 }
 
+function normalizeWebDavConfig(
+  raw: unknown,
+  fallback: WebDavBackupConfig = DEFAULT_WEBDAV_CONFIG
+): WebDavBackupConfig {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {}
+  const intervalRaw =
+    obj.autoBackupIntervalHours !== undefined
+      ? Number(obj.autoBackupIntervalHours)
+      : fallback.autoBackupIntervalHours
+  const autoBackupIntervalHours = Number.isFinite(intervalRaw)
+    ? Math.max(0, Math.min(720, Math.round(intervalRaw)))
+    : 0
+  const maxRaw = obj.maxBackups !== undefined ? Number(obj.maxBackups) : fallback.maxBackups
+  const maxBackups = Number.isFinite(maxRaw)
+    ? Math.max(0, Math.min(100, Math.round(maxRaw)))
+    : 10
+  const lastAtRaw =
+    obj.lastBackupAt !== undefined ? Number(obj.lastBackupAt) : fallback.lastBackupAt
+  const lastBackupAt =
+    Number.isFinite(lastAtRaw) && lastAtRaw >= 0 ? Math.round(lastAtRaw) : 0
+  const statusRaw = obj.lastBackupStatus
+  const lastBackupStatus: WebDavBackupConfig['lastBackupStatus'] =
+    statusRaw === 'ok' || statusRaw === 'error' || statusRaw === ''
+      ? statusRaw
+      : fallback.lastBackupStatus
+
+  return {
+    enabled: autoBackupIntervalHours > 0,
+    url: typeof obj.url === 'string' ? obj.url.trim() : fallback.url,
+    username: typeof obj.username === 'string' ? obj.username.trim() : fallback.username,
+    password: typeof obj.password === 'string' ? obj.password : fallback.password,
+    filenamePrefix:
+      typeof obj.filenamePrefix === 'string' && obj.filenamePrefix.trim()
+        ? sanitizeFilenamePrefix(obj.filenamePrefix)
+        : fallback.filenamePrefix,
+    autoBackupIntervalHours,
+    maxBackups,
+    lastBackupAt,
+    lastBackupStatus,
+    lastBackupMessage:
+      typeof obj.lastBackupMessage === 'string'
+        ? obj.lastBackupMessage
+        : fallback.lastBackupMessage,
+  }
+}
+
 export async function getGlobalSettings(db: D1Database): Promise<GlobalSettings> {
   const { results } = await db.prepare('SELECT key, value FROM settings').all<{
     key: string
@@ -61,20 +113,48 @@ export async function getGlobalSettings(db: D1Database): Promise<GlobalSettings>
   }>()
   const map = new Map(results.map((r) => [r.key, r.value]))
   const retention = Number(map.get('heartbeatRetentionDays'))
+  const rawHomeMode = map.get('homePageMode')
+  const homePageMode: HomePageMode = rawHomeMode === 'status' ? 'status' : 'landing'
   return {
     timezone: map.get('timezone') || 'UTC',
     heartbeatRetentionDays: Number.isFinite(retention) && retention >= 1 ? retention : 14,
     defaultStatusPageSlug: map.get('defaultStatusPageSlug') || 'default',
+    homePageMode,
     groupOrder: normalizeStringList(safeJsonParse<unknown>(map.get('groupOrder'), [])),
     pinnedGroups: normalizeStringList(safeJsonParse<unknown>(map.get('pinnedGroups'), [])),
+    webdav: normalizeWebDavConfig(safeJsonParse<unknown>(map.get('webdav'), {})),
   }
 }
 
 export async function saveGlobalSettings(
   db: D1Database,
-  settings: Partial<GlobalSettings>
+  settings: Partial<Omit<GlobalSettings, 'webdav'>> & {
+    webdav?: Partial<WebDavBackupConfig>
+  }
 ): Promise<GlobalSettings> {
   const current = await getGlobalSettings(db)
+  const mergedWebdav = settings.webdav
+    ? normalizeWebDavConfig(
+        {
+          ...current.webdav,
+          ...settings.webdav,
+          lastBackupAt:
+            settings.webdav.lastBackupAt !== undefined
+              ? settings.webdav.lastBackupAt
+              : current.webdav.lastBackupAt,
+          lastBackupStatus:
+            settings.webdav.lastBackupStatus !== undefined
+              ? settings.webdav.lastBackupStatus
+              : current.webdav.lastBackupStatus,
+          lastBackupMessage:
+            settings.webdav.lastBackupMessage !== undefined
+              ? settings.webdav.lastBackupMessage
+              : current.webdav.lastBackupMessage,
+        },
+        current.webdav
+      )
+    : current.webdav
+
   const merged: GlobalSettings = {
     timezone: settings.timezone?.trim() || current.timezone,
     heartbeatRetentionDays:
@@ -82,6 +162,10 @@ export async function saveGlobalSettings(
         ? Math.max(1, Math.min(90, Math.round(Number(settings.heartbeatRetentionDays) || 14)))
         : current.heartbeatRetentionDays,
     defaultStatusPageSlug: settings.defaultStatusPageSlug?.trim() || current.defaultStatusPageSlug,
+    homePageMode:
+      settings.homePageMode === 'landing' || settings.homePageMode === 'status'
+        ? settings.homePageMode
+        : current.homePageMode,
     groupOrder:
       settings.groupOrder !== undefined
         ? normalizeStringList(settings.groupOrder)
@@ -90,6 +174,7 @@ export async function saveGlobalSettings(
       settings.pinnedGroups !== undefined
         ? normalizeStringList(settings.pinnedGroups)
         : current.pinnedGroups,
+    webdav: mergedWebdav,
   }
 
   await db.batch([
@@ -104,13 +189,43 @@ export async function saveGlobalSettings(
       .bind('defaultStatusPageSlug', merged.defaultStatusPageSlug),
     db
       .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .bind('homePageMode', merged.homePageMode),
+    db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .bind('groupOrder', JSON.stringify(merged.groupOrder)),
     db
       .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .bind('pinnedGroups', JSON.stringify(merged.pinnedGroups)),
+    db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .bind('webdav', JSON.stringify(merged.webdav)),
   ])
 
   return merged
+}
+
+export async function updateWebDavBackupStatus(
+  db: D1Database,
+  status: {
+    lastBackupAt: number
+    lastBackupStatus: 'ok' | 'error'
+    lastBackupMessage: string
+  }
+): Promise<WebDavBackupConfig> {
+  const current = await getGlobalSettings(db)
+  const nextWebdav: WebDavBackupConfig = {
+    ...current.webdav,
+    lastBackupAt: status.lastBackupAt,
+    lastBackupStatus: status.lastBackupStatus,
+    lastBackupMessage: status.lastBackupMessage,
+  }
+  await db
+    .prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    )
+    .bind('webdav', JSON.stringify(nextWebdav))
+    .run()
+  return nextWebdav
 }
 
 // ---------------------------------------------------------------------------

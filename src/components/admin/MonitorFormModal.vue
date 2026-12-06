@@ -116,6 +116,54 @@ const dnsExpected = ref('')
 const dohUrl = ref('')
 
 const checkProxy = ref('')
+const geoProxyFocused = ref(false)
+const geoProxyDropdownDismissed = ref(false)
+const geoProxyPresets = computed(() => [
+  { label: t('admin.monitorForm.geoRegionApac'), value: 'worker://apac' },
+  { label: t('admin.monitorForm.geoRegionWnam'), value: 'worker://wnam' },
+  { label: t('admin.monitorForm.geoRegionEnam'), value: 'worker://enam' },
+  { label: t('admin.monitorForm.geoRegionWeur'), value: 'worker://weur' },
+  { label: t('admin.monitorForm.geoRegionEeur'), value: 'worker://eeur' },
+  { label: t('admin.monitorForm.geoRegionOc'), value: 'worker://oc' },
+  { label: t('admin.monitorForm.geoRegionSam'), value: 'worker://sam' },
+  { label: t('admin.monitorForm.geoRegionAfr'), value: 'worker://afr' },
+  { label: t('admin.monitorForm.geoRegionMe'), value: 'worker://me' },
+])
+const geoProxyOptions = computed(() => {
+  const all = geoProxyPresets.value
+  const q = checkProxy.value.trim().toLowerCase()
+  if (!q || all.some((p) => p.value.toLowerCase() === q)) {
+    return all
+  }
+  return all.filter(
+    (p) => p.label.toLowerCase().includes(q) || p.value.toLowerCase().includes(q)
+  )
+})
+function onGeoProxyKeydown(e: KeyboardEvent) {
+  if (
+    e.key === 'Escape' &&
+    geoProxyFocused.value &&
+    !geoProxyDropdownDismissed.value &&
+    document.querySelector('.geo-proxy-ac-menu')
+  ) {
+    e.stopPropagation()
+    e.preventDefault()
+    geoProxyDropdownDismissed.value = true
+  }
+}
+function onGeoProxyUpdate(v: string | null) {
+  geoProxyDropdownDismissed.value = false
+  if (!v) {
+    checkProxy.value = ''
+    return
+  }
+  const matched = geoProxyPresets.value.find((p) => p.label === v)
+  checkProxy.value = matched ? matched.value : v
+}
+function onGeoProxySelect(v: string | number) {
+  geoProxyDropdownDismissed.value = true
+  checkProxy.value = String(v)
+}
 const checkProxyFallback = ref(false)
 const description = ref('')
 const publicUrl = ref('')
@@ -260,7 +308,7 @@ function buildPayload() {
     if (dohUrl.value.trim()) config.dohUrl = dohUrl.value.trim()
   }
 
-  if ((type.value === 'http' || type.value === 'tcp') && checkProxy.value.trim()) {
+  if (type.value !== 'push' && checkProxy.value.trim()) {
     config.checkProxy = checkProxy.value.trim()
     config.checkProxyFallback = checkProxyFallback.value
   }
@@ -504,14 +552,40 @@ async function copyPushUrl() {
                 <NCheckbox v-model:checked="followRedirects">{{ t('admin.monitorForm.followRedirects') }}</NCheckbox>
               </template>
 
-              <template v-if="type === 'http' || type === 'tcp'">
+              <template v-if="type !== 'push'">
                 <NFormItem :label="t('admin.monitorForm.geoProxy')">
-                  <NInput v-model:value="checkProxy" :placeholder="t('admin.monitorForm.geoProxyPlaceholder')" />
+                  <div
+                    class="w-full"
+                    @keydown="onGeoProxyKeydown"
+                    @mousedown="geoProxyDropdownDismissed = false"
+                  >
+                    <NAutoComplete
+                      :value="checkProxy"
+                      :options="geoProxyOptions"
+                      :get-show="() => !geoProxyDropdownDismissed && geoProxyOptions.length > 0"
+                      :menu-props="{ class: 'geo-proxy-ac-menu' }"
+                      blur-after-select
+                      clearable
+                      :placeholder="t('admin.monitorForm.geoProxyPlaceholder')"
+                      data-testid="geo-proxy-autocomplete"
+                      @update:value="onGeoProxyUpdate"
+                      @select="onGeoProxySelect"
+                      @focus="geoProxyFocused = true; geoProxyDropdownDismissed = false"
+                      @blur="geoProxyFocused = false; geoProxyDropdownDismissed = false"
+                    >
+                      <template #suffix>
+                        <ChevronDown class="pointer-events-none h-3.5 w-3.5 text-slate-400" />
+                      </template>
+                    </NAutoComplete>
+                  </div>
                 </NFormItem>
-                <NCheckbox v-model:checked="checkProxyFallback">{{ t('admin.monitorForm.geoProxyFallbackLabel') }}</NCheckbox>
+                <p class="text-[11px] text-slate-400">{{ t('admin.monitorForm.geoProxyHint') }}</p>
+                <NCheckbox v-model:checked="checkProxyFallback" data-testid="geo-proxy-fallback">
+                  {{ t('admin.monitorForm.geoProxyFallbackLabel') }}
+                </NCheckbox>
               </template>
 
-              <p v-if="type === 'push' || type === 'dns'" class="py-6 text-center text-xs text-slate-400">
+              <p v-if="type === 'push'" class="py-6 text-center text-xs text-slate-400">
                 {{ t('admin.monitorForm.noAdvanced') }}
               </p>
 

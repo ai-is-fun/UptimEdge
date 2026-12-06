@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { CalendarCheck2, ChevronLeft, ChevronRight } from '@lucide/vue'
 import type { PublicStatusPageResponse } from '@shared/types'
@@ -8,7 +9,10 @@ import AppFooter from '@/components/AppFooter.vue'
 import PageAuthGate from '@/components/PageAuthGate.vue'
 import MaintenanceCard from '@/components/MaintenanceCard.vue'
 
+const route = useRoute()
 const { t } = useI18n()
+
+const slug = computed(() => (route.params.slug ? String(route.params.slug) : ''))
 
 const loading = ref(true)
 const authLocked = ref<{ slug: string; title: string } | null>(null)
@@ -31,13 +35,14 @@ function onHashChange() {
 async function load() {
   loading.value = true
   try {
-    const resp = await fetch('/api/status', {
+    const endpoint = slug.value ? `/api/status/${encodeURIComponent(slug.value)}` : '/api/status'
+    const resp = await fetch(endpoint, {
       headers: { 'X-UptimEdge-UI': '1' },
       credentials: 'same-origin',
     })
     if (resp.status === 401) {
       const data = (await resp.json().catch(() => ({}))) as { slug?: string; title?: string }
-      authLocked.value = { slug: data.slug || 'default', title: data.title || 'UptimEdge' }
+      authLocked.value = { slug: data.slug || slug.value || 'default', title: data.title || 'UptimEdge' }
       return
     }
     if (resp.ok) {
@@ -51,6 +56,10 @@ async function load() {
 
 onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
+  load()
+})
+
+watch(slug, () => {
   load()
 })
 
@@ -91,6 +100,8 @@ const filtered = computed(() => {
       :title="payload?.page.title || 'UptimEdge'"
       :logo-url="payload?.page.logoUrl"
       :links="payload?.page.links"
+      :home-to="slug ? `/s/${slug}` : '/'"
+      :incidents-to="slug ? `/s/${slug}/incidents` : '/incidents'"
     />
 
     <main class="flex-1">
