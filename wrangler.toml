@@ -1,0 +1,44 @@
+name = "uptimedge"
+main = "worker/index.ts"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Preserve Variables & Secrets configured in Cloudflare Dashboard across Git deploys.
+keep_vars = true
+
+[observability]
+enabled = true
+
+# Cloudflare Workers Static Assets:
+# Serves the built Vue 3 SPA at "/" and routes API requests directly to the Worker.
+[assets]
+directory = "./dist/client"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Cloudflare Workers Automatic Provisioning:
+# Omitting `database_id` allows Cloudflare to automatically create and bind the D1 database
+# on first deploy — zero repository file edits needed after forking.
+[[d1_databases]]
+binding = "DB"
+database_name = "uptimedge"
+
+# Durable Object for optional geo-specific monitoring (`worker://<region>`).
+[[durable_objects.bindings]]
+name = "REMOTE_CHECKER_DO"
+class_name = "RemoteChecker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RemoteChecker"]
+
+# Trigger due monitor checks every minute (each monitor respects its own interval_sec).
+[triggers]
+crons = ["* * * * *"]
+
+# Configure secrets in Cloudflare Dashboard -> Worker -> Settings -> Variables and Secrets:
+#
+# - ADMIN_PASSWORD (Secret, required for /admin): password to sign in to the UptimEdge console
+# - SITE_PASSWORD  (Secret, optional): global password for public status pages (`pass` or `user:pass`)
+# - Any custom Secret (e.g. TG_BOT_TOKEN) can be referenced in monitor/notification configs as `${TG_BOT_TOKEN}`

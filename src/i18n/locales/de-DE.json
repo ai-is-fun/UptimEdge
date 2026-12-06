@@ -1,0 +1,27 @@
+{
+  "nav": {
+    "status": "Status",
+    "incidents": "Vorfälle",
+    "admin": "Konsole",
+    "refresh": "Aktualisieren"
+  },
+  "statusBadge": {
+    "up": "Betriebsbereit",
+    "down": "Ausfall",
+    "pending": "Ausstehend",
+    "maintenance": "Wartung",
+    "paused": "Pausiert"
+  },
+  "status": {
+    "noDataYet": "Warte auf ersten Check",
+    "allOperational": "Alle Systeme funktionsfähig",
+    "allDown": "Großflächiger Ausfall",
+    "partialDown": "{down} von {total} Diensten beeinträchtigt",
+    "underMaintenance": "Geplante Wartung aktiv",
+    "lastUpdated": "Letzte Prüfung {date} · vor {seconds}s",
+    "upcomingMaintenance": "{count} anstehende Wartung | {count} anstehende Wartungen",
+    "operational": "Aktiv",
+    "responseTimes": "Antwortzeit (ms)",
+    "today": "Heute"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "nav": {
+    "status": "Statut",
+    "incidents": "Incidents",
+    "admin": "Console",
+    "refresh": "Actualiser"
+  },
+  "statusBadge": {
+    "up": "Opérationnel",
+    "down": "Hors ligne",
+    "pending": "En attente",
+    "maintenance": "Maintenance",
+    "paused": "En pause"
+  },
+  "status": {
+    "noDataYet": "En attente du premier contrôle",
+    "allOperational": "Tous les systèmes sont opérationnels",
+    "allDown": "Panne majeure",
+    "partialDown": "{down} sur {total} services perturbés",
+    "underMaintenance": "Maintenance planifiée en cours",
+    "lastUpdated": "Dernier contrôle {date} · il y a {seconds}s",
+    "upcomingMaintenance": "{count} maintenance à venir | {count} maintenances à venir",
+    "operational": "Opérationnel",
+    "responseTimes": "Temps de réponse (ms)",
+    "today": "Aujourd'hui"
+  }
+}

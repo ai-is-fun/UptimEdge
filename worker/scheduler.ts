@@ -1,0 +1,267 @@
+import pLimit from 'p-limit'
+import { STATUS, type CheckExecutionResult, type MonitorRecord, type MonitorStatusCode } from '@shared/types'
+import { executeMonitorCheck, getWorkerLocation } from './checker'
+import {
+  getActiveMaintenanceMonitorIds,
+  getChannelsForMonitor,
+  getGlobalSettings,
+  listMonitors,
+  pruneOldData,
+  recordCheckOutcome,
+} from './db/queries'
+import { ensureSchema } from './db/schema'
+import type { Env } from './env'
+import { buildNotificationVars, dispatchMonitorNotifications } from './notifier'
+
+export type SchedulerRunSummary = {
+  location: string
+  checkedCount: number
+  upCount: number
+  downCount: number
+  pendingCount: number
+  maintenanceCount: number
+  results: CheckExecutionResult[]
+}
+
+export async function applyMonitorOutcome(params: {
+  db: D1Database
+  env: Env
+  monitor: MonitorRecord
+  up: boolean
+  ping: number
+  msg: string
+  location: string
+  inMaintenance: boolean
+  nowSec: number
+  timezone: string
+}): Promise<{ finalStatus: MonitorStatusCode; notified: boolean }> {
+  const { db, env, monitor, up, ping, msg, location, inMaintenance, nowSec, timezone } = params
+  const duration = monitor.lastCheckedAt > 0 ? Math.max(0, nowSec - monitor.lastCheckedAt) : 0
+
+  // Active maintenance window suppresses failures and alerts
+  if (inMaintenance) {
+    const statusChanged = monitor.currentStatus !== STATUS.MAINTENANCE
+    await recordCheckOutcome(db, {
+      monitorId: monitor.id,
+      heartbeatStatus: STATUS.MAINTENANCE,
+      nextMonitorStatus: STATUS.MAINTENANCE,
+      nextRetryCount: 0,
+      important: statusChanged,
+      ping,
+      msg: `Under maintenance (${msg})`,
+      location,
+      checkedAt: nowSec,
+      duration,
+      statusChanged,
+      countInStats: false,
+    })
+    return { finalStatus: STATUS.MAINTENANCE, notified: false }
+  }
+
+  if (up) {
+    const wasDown = monitor.currentStatus === STATUS.DOWN
+    const statusChanged = monitor.currentStatus !== STATUS.UP
+    await recordCheckOutcome(db, {
+      monitorId: monitor.id,
+      heartbeatStatus: STATUS.UP,
+      nextMonitorStatus: STATUS.UP,
+      nextRetryCount: 0,
+      important: wasDown || monitor.lastCheckedAt === 0,
+      ping,
+      msg: msg || 'OK',
+      location,
+      checkedAt: nowSec,
+      duration,
+      statusChanged,
+      countInStats: true,
+    })
+
+    if (wasDown) {
+      const channels = await getChannelsForMonitor(db, monitor.id)
+      const vars = buildNotificationVars({
+        monitor,
+        isUp: true,
+        reason: msg || 'OK',
+        ping,
+        location,
+        timeSec: nowSec,
+        timezone,
+      })
+      await dispatchMonitorNotifications(channels, vars, env)
+      return { finalStatus: STATUS.UP, notified: true }
+    }
+
+    return { finalStatus: STATUS.UP, notified: false }
+  }
+
+  // Failure path: respect maxRetries debounce before transitioning to DOWN
+  const nextRetry = monitor.retryCount + 1
+  if (nextRetry <= monitor.maxRetries) {
+    const statusChanged = monitor.currentStatus !== STATUS.PENDING
+    await recordCheckOutcome(db, {
+      monitorId: monitor.id,
+      heartbeatStatus: STATUS.PENDING,
+      nextMonitorStatus: STATUS.PENDING,
+      nextRetryCount: nextRetry,
+      important: false,
+      ping,
+      msg: `[Retry ${nextRetry}/${monitor.maxRetries}] ${msg}`,
+      location,
+      checkedAt: nowSec,
+      duration,
+      statusChanged,
+      countInStats: false,
+    })
+    return { finalStatus: STATUS.PENDING, notified: false }
+  }
+
+  const wasAlreadyDown = monitor.currentStatus === STATUS.DOWN
+  const statusChanged = !wasAlreadyDown
+  await recordCheckOutcome(db, {
+    monitorId: monitor.id,
+    heartbeatStatus: STATUS.DOWN,
+    nextMonitorStatus: STATUS.DOWN,
+    nextRetryCount: nextRetry,
+    important: !wasAlreadyDown,
+    ping,
+    msg: msg || 'Check failed',
+    location,
+    checkedAt: nowSec,
+    duration,
+    statusChanged,
+    countInStats: true,
+  })
+
+  if (!wasAlreadyDown) {
+    const channels = await getChannelsForMonitor(db, monitor.id)
+    const vars = buildNotificationVars({
+      monitor,
+      isUp: false,
+      reason: msg || 'Check failed',
+      ping,
+      location,
+      timeSec: nowSec,
+      timezone,
+    })
+    await dispatchMonitorNotifications(channels, vars, env)
+    return { finalStatus: STATUS.DOWN, notified: true }
+  }
+
+  return { finalStatus: STATUS.DOWN, notified: false }
+}
+
+export async function runDueChecks(
+  env: Env,
+  options: { forceAll?: boolean; monitorIds?: string[] } = {}
+): Promise<SchedulerRunSummary> {
+  const db = await ensureSchema(env)
+  const nowSec = Math.floor(Date.now() / 1000)
+  const [settings, allMonitors, maintenanceSet, location] = await Promise.all([
+    getGlobalSettings(db),
+    listMonitors(db),
+    getActiveMaintenanceMonitorIds(db, nowSec),
+    getWorkerLocation(),
+  ])
+
+  const activeMonitors = allMonitors.filter((m) => {
+    if (!m.active) return false
+    if (options.monitorIds && options.monitorIds.length > 0) {
+      return options.monitorIds.includes(m.id)
+    }
+    return true
+  })
+
+  const results: CheckExecutionResult[] = []
+  let upCount = 0
+  let downCount = 0
+  let pendingCount = 0
+  let maintenanceCount = 0
+
+  // 1. Check overdue Push (passive heartbeat) monitors
+  const pushMonitors = activeMonitors.filter((m) => m.type === 'push')
+  for (const mon of pushMonitors) {
+    if (mon.lastCheckedAt === 0) continue // Has not received first heartbeat yet
+    const overdue = nowSec - mon.lastCheckedAt > mon.intervalSec + 15
+    if (overdue) {
+      const elapsed = nowSec - mon.lastCheckedAt
+      const res: CheckExecutionResult = {
+        monitorId: mon.id,
+        up: false,
+        ping: 0,
+        msg: `Push heartbeat missed (${elapsed}s since last push, interval ${mon.intervalSec}s)`,
+        location: 'PUSH',
+      }
+      results.push(res)
+      const outcome = await applyMonitorOutcome({
+        db,
+        env,
+        monitor: mon,
+        up: false,
+        ping: 0,
+        msg: res.msg,
+        location: 'PUSH',
+        inMaintenance: maintenanceSet.has(mon.id),
+        nowSec,
+        timezone: settings.timezone,
+      })
+      if (outcome.finalStatus === STATUS.DOWN) downCount++
+      else if (outcome.finalStatus === STATUS.PENDING) pendingCount++
+      else if (outcome.finalStatus === STATUS.MAINTENANCE) maintenanceCount++
+    }
+  }
+
+  // 2. Run due active pull monitors (HTTP / TCP / DNS)
+  const pullDue = activeMonitors.filter((m) => {
+    if (m.type === 'push') return false
+    if (options.forceAll || (options.monitorIds && options.monitorIds.length > 0)) return true
+    return nowSec - m.lastCheckedAt >= m.intervalSec - 5
+  })
+
+  if (pullDue.length > 0) {
+    const limit = pLimit(5)
+    const checkResults = await Promise.all(
+      pullDue.map((mon) => limit(() => executeMonitorCheck(mon, location, env)))
+    )
+
+    for (let i = 0; i < pullDue.length; i++) {
+      const mon = pullDue[i]
+      const res = checkResults[i]
+      results.push(res)
+
+      const outcome = await applyMonitorOutcome({
+        db,
+        env,
+        monitor: mon,
+        up: res.up,
+        ping: res.ping,
+        msg: res.msg,
+        location: res.location,
+        inMaintenance: maintenanceSet.has(mon.id),
+        nowSec,
+        timezone: settings.timezone,
+      })
+
+      if (outcome.finalStatus === STATUS.UP) upCount++
+      else if (outcome.finalStatus === STATUS.DOWN) downCount++
+      else if (outcome.finalStatus === STATUS.PENDING) pendingCount++
+      else if (outcome.finalStatus === STATUS.MAINTENANCE) maintenanceCount++
+    }
+  }
+
+  // Hourly lightweight retention pruning (runs on minute 0 of each hour)
+  if (!options.monitorIds && new Date(nowSec * 1000).getUTCMinutes() === 0) {
+    await pruneOldData(db, settings.heartbeatRetentionDays).catch((err) => {
+      console.log('Prune error:', err)
+    })
+  }
+
+  return {
+    location,
+    checkedCount: results.length,
+    upCount,
+    downCount,
+    pendingCount,
+    maintenanceCount,
+    results,
+  }
+}

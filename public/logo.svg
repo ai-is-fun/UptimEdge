@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 44" fill="none">
+  <rect x="2" y="4" width="36" height="36" rx="10" fill="#059669"/>
+  <path d="M9 23h6l3-8 5 14 3.5-8.5L29 23h2" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="48" y="29" fill="currentColor" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="21" font-weight="700" letter-spacing="-0.03em">Uptim<tspan fill="#10b981">Edge</tspan></text>
+</svg>
