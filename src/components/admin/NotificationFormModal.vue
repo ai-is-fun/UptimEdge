@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Send, CheckCircle2, AlertCircle } from '@lucide/vue'
 import type {
@@ -7,7 +7,8 @@ import type {
   NotificationChannelConfig,
   NotificationChannelType,
 } from '@shared/types'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { NAlert, NButton, NCheckbox, NForm, NFormItem, NInput, NSelect, NTag } from 'naive-ui'
+import AdminModal from '@/components/admin/AdminModal.vue'
 
 const props = defineProps<{
   open: boolean
@@ -22,16 +23,22 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const CHANNEL_TYPES: { value: NotificationChannelType; label: string }[] = [
-  { value: 'telegram', label: 'Telegram' },
-  { value: 'discord', label: 'Discord' },
-  { value: 'feishu', label: '飞书 / Feishu' },
-  { value: 'dingtalk', label: '钉钉 / DingTalk' },
-  { value: 'wecom', label: '企业微信 / WeCom' },
-  { value: 'slack', label: 'Slack' },
-  { value: 'bark', label: 'Bark' },
-  { value: 'webhook', label: 'Custom Webhook' },
-]
+const CHANNEL_TYPES = computed<{ value: NotificationChannelType; label: string }[]>(() => [
+  { value: 'telegram', label: t('admin.notificationForm.platformTelegram') },
+  { value: 'discord', label: t('admin.notificationForm.platformDiscord') },
+  { value: 'feishu', label: t('admin.notificationForm.platformFeishu') },
+  { value: 'dingtalk', label: t('admin.notificationForm.platformDingtalk') },
+  { value: 'wecom', label: t('admin.notificationForm.platformWecom') },
+  { value: 'slack', label: t('admin.notificationForm.platformSlack') },
+  { value: 'bark', label: t('admin.notificationForm.platformBark') },
+  { value: 'webhook', label: t('admin.notificationForm.platformWebhook') },
+])
+const METHOD_OPTIONS = ['POST', 'GET', 'PUT', 'PATCH'].map((m) => ({ label: m, value: m }))
+const ENCODING_OPTIONS = computed(() => [
+  { label: t('admin.notificationForm.encodingJson'), value: 'json' },
+  { label: t('admin.notificationForm.encodingForm'), value: 'x-www-form-urlencoded' },
+  { label: t('admin.notificationForm.encodingQuery'), value: 'param' },
+])
 
 const name = ref('')
 const type = ref<NotificationChannelType>('telegram')
@@ -97,33 +104,33 @@ watch(
 function buildPayload(): NotificationChannel | null {
   formError.value = ''
   if (!name.value.trim()) {
-    formError.value = 'Channel name is required.'
+    formError.value = t('admin.notificationForm.nameRequired')
     return null
   }
   const config: NotificationChannelConfig = {}
   if (type.value === 'telegram') {
     if (!botToken.value.trim() || !chatId.value.trim()) {
-      formError.value = 'Bot Token and Chat ID are required.'
+      formError.value = t('admin.notificationForm.telegramRequired')
       return null
     }
     config.botToken = botToken.value.trim()
     config.chatId = chatId.value.trim()
   } else if (type.value === 'bark') {
     if (!deviceKey.value.trim()) {
-      formError.value = 'Bark Device Key is required.'
+      formError.value = t('admin.notificationForm.barkKeyRequired')
       return null
     }
     config.serverUrl = serverUrl.value.trim() || 'https://api.day.app'
     config.deviceKey = deviceKey.value.trim()
   } else if (type.value === 'webhook') {
     if (!customUrl.value.trim()) {
-      formError.value = 'Webhook URL is required.'
+      formError.value = t('admin.notificationForm.webhookUrlRequired')
       return null
     }
     try {
       config.payload = JSON.parse(customPayloadStr.value || '{}')
     } catch {
-      formError.value = 'Custom payload must be valid JSON.'
+      formError.value = t('admin.notificationForm.invalidJsonPayload')
       return null
     }
     config.url = customUrl.value.trim()
@@ -131,7 +138,7 @@ function buildPayload(): NotificationChannel | null {
     config.payloadType = customPayloadType.value
   } else {
     if (!webhookUrl.value.trim()) {
-      formError.value = 'Webhook URL is required.'
+      formError.value = t('admin.notificationForm.webhookUrlRequired')
       return null
     }
     config.webhookUrl = webhookUrl.value.trim()
@@ -166,7 +173,7 @@ async function sendTest() {
       error?: string
     }
     if (data.ok) {
-      testResult.value = { ok: true, text: `Delivered (HTTP ${data.result?.status ?? 200})` }
+      testResult.value = { ok: true, text: t('admin.notificationForm.delivered', { status: data.result?.status ?? 200 }) }
     } else {
       testResult.value = { ok: false, text: data.result?.error || data.error || `HTTP ${resp.status}` }
     }
@@ -205,159 +212,100 @@ async function handleSave() {
 </script>
 
 <template>
-  <ModalDialog
+  <AdminModal
     :open="open"
-    :title="channel ? 'Edit Notification Channel' : 'New Notification Channel'"
+    :title="channel ? t('admin.notificationForm.editTitle') : t('admin.notificationForm.newTitle')"
     max-width="40rem"
     @close="emit('close')"
   >
-    <div class="space-y-4">
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Channel Name *
-          </label>
-          <input v-model="name" type="text" class="input-base" placeholder="Ops Telegram" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Platform
-          </label>
-          <select v-model="type" class="input-base">
-            <option v-for="ct in CHANNEL_TYPES" :key="ct.value" :value="ct.value">
-              {{ ct.label }}
-            </option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Telegram -->
-      <div v-if="type === 'telegram'" class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Bot Token * (supports ${TG_BOT_TOKEN})
-          </label>
-          <input v-model="botToken" type="text" class="input-base font-mono" placeholder="${TG_BOT_TOKEN}" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Chat ID *
-          </label>
-          <input v-model="chatId" type="text" class="input-base font-mono" placeholder="-1001234567890" />
-        </div>
-      </div>
-
-      <!-- Bark -->
-      <div v-else-if="type === 'bark'" class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Bark Server URL
-          </label>
-          <input v-model="serverUrl" type="text" class="input-base font-mono" placeholder="https://api.day.app" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Device Key *
-          </label>
-          <input v-model="deviceKey" type="text" class="input-base font-mono" placeholder="${BARK_KEY}" />
-        </div>
-      </div>
-
-      <!-- Custom Webhook -->
-      <template v-else-if="type === 'webhook'">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            URL *
-          </label>
-          <input v-model="customUrl" type="text" class="input-base font-mono" placeholder="https://..." />
-        </div>
+    <NForm label-placement="top" size="small" :show-feedback="false" @submit.prevent>
+      <div class="space-y-4">
         <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Method
-            </label>
-            <select v-model="customMethod" class="input-base">
-              <option value="POST">POST</option>
-              <option value="GET">GET</option>
-              <option value="PUT">PUT</option>
-              <option value="PATCH">PATCH</option>
-            </select>
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Encoding
-            </label>
-            <select v-model="customPayloadType" class="input-base">
-              <option value="json">JSON</option>
-              <option value="x-www-form-urlencoded">Form URL-encoded</option>
-              <option value="param">Query params</option>
-            </select>
-          </div>
+          <NFormItem :label="t('admin.notificationForm.channelName') + ' *'">
+            <NInput v-model:value="name" :placeholder="t('admin.notificationForm.channelNamePlaceholder')" />
+          </NFormItem>
+          <NFormItem :label="t('admin.notificationForm.platform')">
+            <NSelect v-model:value="type" :options="CHANNEL_TYPES" />
+          </NFormItem>
         </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Payload JSON ($MSG, $TITLE, $MONITOR_NAME, $STATUS, $REASON, $PING, $LOCATION, $TIME)
-          </label>
-          <textarea v-model="customPayloadStr" rows="5" class="input-base font-mono text-xs" />
+
+        <div v-if="type === 'telegram'" class="grid gap-3 sm:grid-cols-2">
+          <NFormItem :label="t('admin.notificationForm.botToken') + ' *'">
+            <NInput v-model:value="botToken" placeholder="${TG_BOT_TOKEN}" />
+          </NFormItem>
+          <NFormItem :label="t('admin.notificationForm.chatId') + ' *'">
+            <NInput v-model:value="chatId" placeholder="-1001234567890" />
+          </NFormItem>
+          <p class="text-[11px] text-slate-400 sm:col-span-2">{{ t('admin.notificationForm.botTokenHint') }}</p>
         </div>
-      </template>
 
-      <!-- Standard Webhook URL platforms -->
-      <div v-else>
-        <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Webhook URL * (supports ${SECRET})
-        </label>
-        <input v-model="webhookUrl" type="text" class="input-base font-mono" placeholder="https://..." />
+        <div v-else-if="type === 'bark'" class="grid gap-3 sm:grid-cols-2">
+          <NFormItem :label="t('admin.notificationForm.barkServerUrl')">
+            <NInput v-model:value="serverUrl" placeholder="https://api.day.app" />
+          </NFormItem>
+          <NFormItem :label="t('admin.notificationForm.deviceKey') + ' *'">
+            <NInput v-model:value="deviceKey" placeholder="${BARK_KEY}" />
+          </NFormItem>
+        </div>
+
+        <template v-else-if="type === 'webhook'">
+          <NFormItem :label="t('admin.notificationForm.url') + ' *'">
+            <NInput v-model:value="customUrl" placeholder="https://..." />
+          </NFormItem>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <NFormItem :label="t('admin.notificationForm.method')">
+              <NSelect v-model:value="customMethod" :options="METHOD_OPTIONS" />
+            </NFormItem>
+            <NFormItem :label="t('admin.notificationForm.encoding')">
+              <NSelect v-model:value="customPayloadType" :options="ENCODING_OPTIONS" />
+            </NFormItem>
+          </div>
+          <NFormItem :label="t('admin.notificationForm.payloadJson')">
+            <NInput v-model:value="customPayloadStr" type="textarea" :autosize="{ minRows: 4, maxRows: 10 }" />
+          </NFormItem>
+          <p class="text-[11px] text-slate-400">
+            {{ t('admin.notificationForm.payloadJsonHint') }} $MSG, $TITLE, $MONITOR_NAME, $STATUS, $REASON, $PING, $LOCATION, $TIME
+          </p>
+        </template>
+
+        <div v-else>
+          <NFormItem :label="t('admin.notificationForm.webhookUrl') + ' *'">
+            <NInput v-model:value="webhookUrl" placeholder="https://..." />
+          </NFormItem>
+          <p class="mt-1 text-[11px] text-slate-400">{{ t('admin.notificationForm.webhookUrlHint') }}</p>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <NCheckbox v-model:checked="active">{{ t('admin.notificationForm.active') }}</NCheckbox>
+          <NCheckbox v-model:checked="isDefault">{{ t('admin.notificationForm.autoEnableNew') }}</NCheckbox>
+        </div>
+
+        <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
+          {{ t('admin.notificationForm.availableSecrets') }}
+          <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1" :bordered="false">
+            ${{ '{' + k + '}' }}
+          </NTag>
+        </div>
+
+        <NAlert v-if="testResult" :type="testResult.ok ? 'success' : 'error'" :show-icon="false">
+          <div class="flex items-start gap-2 text-xs">
+            <CheckCircle2 v-if="testResult.ok" class="mt-0.5 h-4 w-4 shrink-0" />
+            <AlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
+            <span class="break-all">{{ testResult.text }}</span>
+          </div>
+        </NAlert>
+
+        <NAlert v-if="formError" type="error" :show-icon="false">{{ formError }}</NAlert>
       </div>
-
-      <div class="flex flex-wrap items-center gap-5 text-xs text-slate-700 dark:text-slate-300">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input v-model="active" type="checkbox" class="rounded" />
-          <span>Active</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input v-model="isDefault" type="checkbox" class="rounded" />
-          <span>Auto-enable for new monitors</span>
-        </label>
-      </div>
-
-      <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
-        Available Secrets:
-        <code v-for="k in secretKeys" :key="k" class="ml-1 rounded bg-slate-100 px-1 py-0.5 dark:bg-white/10">
-          ${{ '{' + k + '}' }}
-        </code>
-      </div>
-
-      <div
-        v-if="testResult"
-        class="flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
-        :class="
-          testResult.ok
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-200'
-            : 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/35 dark:text-red-200'
-        "
-      >
-        <CheckCircle2 v-if="testResult.ok" class="mt-0.5 h-4 w-4 shrink-0" />
-        <AlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-        <span class="break-all">{{ testResult.text }}</span>
-      </div>
-
-      <p v-if="formError" class="text-xs font-medium text-red-600 dark:text-red-400">
-        {{ formError }}
-      </p>
-    </div>
+    </NForm>
 
     <template #footer>
-      <button type="button" class="btn-secondary mr-auto" :disabled="testing" @click="sendTest">
-        <Send class="h-3.5 w-3.5" />
-        <span>{{ testing ? t('admin.testing') : 'Send Test' }}</span>
-      </button>
-      <button type="button" class="btn-secondary" @click="emit('close')">
-        {{ t('admin.cancel') }}
-      </button>
-      <button type="button" class="btn-primary" :disabled="saving" @click="handleSave">
-        {{ t('admin.save') }}
-      </button>
+      <NButton secondary :loading="testing" class="mr-auto" @click="sendTest">
+        <template #icon><Send class="h-3.5 w-3.5" /></template>
+        {{ testing ? t('admin.testing') : t('admin.notificationForm.sendTest') }}
+      </NButton>
+      <NButton @click="emit('close')">{{ t('admin.cancel') }}</NButton>
+      <NButton type="primary" :loading="saving" @click="handleSave">{{ t('admin.save') }}</NButton>
     </template>
-  </ModalDialog>
+  </AdminModal>
 </template>

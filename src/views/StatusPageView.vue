@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
 } from '@lucide/vue'
 import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
+import { formatDateTime } from '@/utils/time'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import PageAuthGate from '@/components/PageAuthGate.vue'
@@ -20,7 +21,7 @@ import MaintenanceCard from '@/components/MaintenanceCard.vue'
 import PublicMonitorCard from '@/components/PublicMonitorCard.vue'
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const slug = computed(() => (route.params.slug ? String(route.params.slug) : ''))
 
@@ -79,7 +80,7 @@ async function fetchStatusPage(options: { silent?: boolean; force?: boolean } = 
 
   try {
     const endpoint = slug.value ? `/api/status/${encodeURIComponent(slug.value)}` : '/api/status'
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = { 'X-UptimEdge-UI': '1' }
     if (etag && !options.force) headers['If-None-Match'] = etag
 
     const resp = await fetch(endpoint, { headers, credentials: 'same-origin' })
@@ -87,13 +88,17 @@ async function fetchStatusPage(options: { silent?: boolean; force?: boolean } = 
 
     if (resp.status === 401) {
       const data = (await resp.json().catch(() => ({}))) as { slug?: string; title?: string }
+      payload.value = null
       authLocked.value = { slug: data.slug || slug.value || 'default', title: data.title || 'UptimEdge' }
+      document.title = 'UptimEdge'
       return
     }
 
     if (resp.status === 404) {
+      authLocked.value = null
       notFound.value = true
       payload.value = null
+      document.title = 'UptimEdge'
       return
     }
 
@@ -151,6 +156,7 @@ onUnmounted(() => {
 
 watch(slug, () => {
   etag = null
+  authLocked.value = null
   fetchStatusPage({ force: true })
 })
 
@@ -223,7 +229,7 @@ const displayGroups = computed(() => {
   if (hasGroupNames) {
     const map = new Map<string, PublicMonitorInfo[]>()
     for (const m of mons) {
-      const key = m.groupName.trim() || 'Services'
+      const key = m.groupName.trim() || t('status.defaultGroupServices')
       const arr = map.get(key) ?? []
       arr.push(m)
       map.set(key, arr)
@@ -253,7 +259,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 <template>
   <!-- Single-monitor iframe embed mode: /#monitor-id or /status/:slug#monitor-id -->
   <div v-if="hashMonitorId && !authLocked" class="mx-auto max-w-3xl p-4">
-    <div v-if="loading" class="py-8 text-center text-sm text-slate-400">Loading...</div>
+    <div v-if="loading" class="py-8 text-center text-sm text-slate-400">{{ t('common.loading') }}</div>
     <div v-else-if="!embeddedMonitor" class="text-sm font-semibold text-red-600 dark:text-red-400">
       {{ t('status.monitorNotFound', { id: hashMonitorId }) }}
     </div>
@@ -292,7 +298,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
           <h1 class="mt-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
             {{ t('status.pageNotFound') }}
           </h1>
-          <RouterLink to="/" class="btn-secondary mt-5">Back to Home</RouterLink>
+          <RouterLink to="/" class="btn-secondary mt-5">{{ t('common.backHome') }}</RouterLink>
         </div>
       </div>
 
@@ -304,25 +310,46 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 
       <template v-else-if="payload">
         <!-- Empty state -->
-        <div v-if="payload.monitors.length === 0" class="mx-auto mt-14 max-w-lg px-4">
-          <div class="surface-card rounded-2xl px-6 py-10 text-center">
-            <div
-              class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-            >
-              <Activity class="h-6 w-6" />
+        <template v-if="payload.monitors.length === 0">
+          <section
+            v-if="activeMaintenances.length > 0 || upcomingMaintenances.length > 0"
+            class="mx-auto mt-6 max-w-5xl space-y-3 px-4"
+          >
+            <MaintenanceCard
+              v-for="m in activeMaintenances"
+              :key="m.id"
+              :maintenance="m"
+              :monitor-name-map="monitorNameMap"
+            />
+            <MaintenanceCard
+              v-for="m in upcomingMaintenances"
+              :key="m.id"
+              :maintenance="m"
+              :monitor-name-map="monitorNameMap"
+              upcoming
+            />
+          </section>
+
+          <div class="mx-auto mt-14 max-w-lg px-4">
+            <div class="surface-card rounded-2xl px-6 py-10 text-center">
+              <div
+                class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+              >
+                <Activity class="h-6 w-6" />
+              </div>
+              <h1 class="text-xl font-semibold text-slate-900 dark:text-slate-100">
+                {{ t('status.noMonitorsTitle') }}
+              </h1>
+              <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                {{ t('status.noMonitorsDesc') }}
+              </p>
+              <RouterLink to="/admin" class="btn-primary mt-6">
+                <LayoutDashboard class="h-4 w-4" />
+                <span>{{ t('status.openAdmin') }}</span>
+              </RouterLink>
             </div>
-            <h1 class="text-xl font-semibold text-slate-900 dark:text-slate-100">
-              {{ t('status.noMonitorsTitle') }}
-            </h1>
-            <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              {{ t('status.noMonitorsDesc') }}
-            </p>
-            <RouterLink to="/admin" class="btn-primary mt-6">
-              <LayoutDashboard class="h-4 w-4" />
-              <span>{{ t('status.openAdmin') }}</span>
-            </RouterLink>
           </div>
-        </div>
+        </template>
 
         <template v-else>
           <!-- Hero Summary Banner -->
@@ -361,7 +388,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
               >
                 {{
                   t('status.lastUpdated', {
-                    date: new Date(payload.summary.lastCheckedAt * 1000).toLocaleString(),
+                    date: formatDateTime(payload.summary.lastCheckedAt, locale),
                     seconds: Math.max(0, currentSec - payload.summary.lastCheckedAt),
                   })
                 }}
@@ -414,11 +441,11 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
               <div
                 v-for="group in displayGroups"
                 :key="group.name"
-                class="surface-card overflow-hidden rounded-2xl"
+                class="surface-card rounded-2xl"
               >
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-white/[0.02]"
+                  class="flex w-full rounded-t-2xl cursor-pointer items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-white/[0.02]"
                   @click="toggleGroup(group.name)"
                 >
                   <span class="font-semibold text-slate-900 dark:text-slate-100">{{

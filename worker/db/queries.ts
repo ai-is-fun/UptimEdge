@@ -19,6 +19,7 @@ import {
   type StatusPageLink,
   type StatusPageRecord,
 } from '@shared/types'
+import { clampIntervalSec, DEFAULT_INTERVAL_SEC } from '@shared/interval'
 import { generateRandomToken } from '../auth'
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -115,7 +116,7 @@ function mapMonitorRow(row: MonitorRow, channelIds: string[]): MonitorRecord {
     active: row.active === 1,
     groupName: row.group_name || '',
     sortOrder: row.sort_order ?? 0,
-    intervalSec: row.interval_sec || 60,
+    intervalSec: row.interval_sec || DEFAULT_INTERVAL_SEC,
     timeoutMs: row.timeout_ms || 10000,
     maxRetries: row.max_retries ?? 1,
     retryCount: row.retry_count ?? 0,
@@ -226,7 +227,7 @@ export async function upsertMonitor(
       ? input.pushToken?.trim() || existing?.pushToken || generateRandomToken(12)
       : null
 
-  const intervalSec = Math.max(60, Math.round(Number(input.intervalSec) || 60))
+  const intervalSec = clampIntervalSec(input.intervalSec)
   const timeoutMs = Math.max(1000, Math.min(60000, Math.round(Number(input.timeoutMs) || 10000)))
   const maxRetries = Math.max(0, Math.min(10, Math.round(Number(input.maxRetries ?? 1))))
   const active = input.active !== false ? 1 : 0

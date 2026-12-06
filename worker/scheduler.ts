@@ -150,6 +150,25 @@ export async function applyMonitorOutcome(params: {
   return { finalStatus: STATUS.DOWN, notified: false }
 }
 
+export function isPushMonitorOverdue(
+  monitor: Pick<MonitorRecord, 'type' | 'lastCheckedAt' | 'intervalSec'>,
+  nowSec: number
+): boolean {
+  if (monitor.type !== 'push') return false
+  if (monitor.lastCheckedAt === 0) return false
+  return nowSec - monitor.lastCheckedAt > monitor.intervalSec + 15
+}
+
+export function isPullMonitorDue(
+  monitor: Pick<MonitorRecord, 'type' | 'lastCheckedAt' | 'intervalSec'>,
+  nowSec: number,
+  force = false
+): boolean {
+  if (monitor.type === 'push') return false
+  if (force) return true
+  return nowSec - monitor.lastCheckedAt >= monitor.intervalSec - 5
+}
+
 export async function runDueChecks(
   env: Env,
   options: { forceAll?: boolean; monitorIds?: string[] } = {}
@@ -181,7 +200,7 @@ export async function runDueChecks(
   const pushMonitors = activeMonitors.filter((m) => m.type === 'push')
   for (const mon of pushMonitors) {
     if (mon.lastCheckedAt === 0) continue // Has not received first heartbeat yet
-    const overdue = nowSec - mon.lastCheckedAt > mon.intervalSec + 15
+    const overdue = isPushMonitorOverdue(mon, nowSec)
     if (overdue) {
       const elapsed = nowSec - mon.lastCheckedAt
       const res: CheckExecutionResult = {
@@ -211,11 +230,8 @@ export async function runDueChecks(
   }
 
   // 2. Run due active pull monitors (HTTP / TCP / DNS)
-  const pullDue = activeMonitors.filter((m) => {
-    if (m.type === 'push') return false
-    if (options.forceAll || (options.monitorIds && options.monitorIds.length > 0)) return true
-    return nowSec - m.lastCheckedAt >= m.intervalSec - 5
-  })
+  const forcePull = Boolean(options.forceAll || (options.monitorIds && options.monitorIds.length > 0))
+  const pullDue = activeMonitors.filter((m) => isPullMonitorDue(m, nowSec, forcePull))
 
   if (pullDue.length > 0) {
     const limit = pLimit(5)

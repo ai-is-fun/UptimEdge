@@ -86,6 +86,8 @@ const expandedDetails = ref(false)
           v-if="!monitor.hideLatencyChart && (monitor.heartbeats.length > 0 || monitor.dailyStats.length > 0)"
           type="button"
           class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+          :aria-label="expandedDetails ? t('status.collapseDetails') : t('status.expandDetails')"
+          :title="expandedDetails ? t('status.collapseDetails') : t('status.expandDetails')"
           @click="expandedDetails = !expandedDetails"
         >
           <BarChart3 class="h-3.5 w-3.5" />

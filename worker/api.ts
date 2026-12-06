@@ -9,6 +9,7 @@ import {
   type PublicStatusPageResponse,
   type StatusPageRecord,
 } from '@shared/types'
+import { clampIntervalSec, validateIntervalSec } from '@shared/interval'
 import {
   ADMIN_COOKIE_NAME,
   buildCookieHeader,
@@ -58,7 +59,7 @@ import { applyMonitorOutcome, runDueChecks } from './scheduler'
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-UptimEdge-UI',
 }
 
 function json(data: unknown, init: ResponseInit = {}): Response {
@@ -180,6 +181,13 @@ async function handlePublicStatusPage(
   const effectivePassword = getEffectivePagePassword(page.password, env)
   const authed = await isPageAuthenticated(request, page.slug, page.password, env)
   if (!authed) {
+    const headers: Record<string, string> = {
+      ...CORS_HEADERS,
+      'Cache-Control': 'no-store',
+    }
+    if (request.headers.get('x-uptimedge-ui') !== '1') {
+      headers['WWW-Authenticate'] = 'Basic realm="UptimEdge"'
+    }
     return json(
       {
         error: 'Authentication required',
@@ -190,11 +198,7 @@ async function handlePublicStatusPage(
       },
       {
         status: 401,
-        headers: {
-          ...CORS_HEADERS,
-          'Cache-Control': 'no-store',
-          'WWW-Authenticate': 'Basic realm="UptimEdge"',
-        },
+        headers,
       }
     )
   }
@@ -496,7 +500,7 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
       active: true,
       groupName: '',
       sortOrder: 0,
-      intervalSec: 60,
+      intervalSec: clampIntervalSec(body.intervalSec),
       timeoutMs: body.timeoutMs || 10000,
       maxRetries: 0,
       retryCount: 0,
@@ -520,7 +524,15 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
     if (!body?.name?.trim()) {
       return json({ error: 'Monitor name is required' }, { status: 400 })
     }
-    const created = await upsertMonitor(db, body)
+    let validatedIntervalSec: number | undefined
+    if (body.intervalSec !== undefined) {
+      const check = validateIntervalSec(body.intervalSec)
+      if (!check.ok) {
+        return json({ error: check.error }, { status: 400 })
+      }
+      validatedIntervalSec = check.value
+    }
+    const created = await upsertMonitor(db, { ...body, intervalSec: validatedIntervalSec })
     return json({ ok: true, monitor: created }, { status: 201 })
   }
 
@@ -541,7 +553,15 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
       if (!body?.name?.trim()) {
         return json({ error: 'Monitor name is required' }, { status: 400 })
       }
-      const updated = await upsertMonitor(db, body, id)
+      let validatedIntervalSec: number | undefined
+      if (body.intervalSec !== undefined) {
+        const check = validateIntervalSec(body.intervalSec)
+        if (!check.ok) {
+          return json({ error: check.error }, { status: 400 })
+        }
+        validatedIntervalSec = check.value
+      }
+      const updated = await upsertMonitor(db, { ...body, intervalSec: validatedIntervalSec }, id)
       return json({ ok: true, monitor: updated })
     }
 

@@ -80,15 +80,15 @@ const hovered = computed(() =>
         <span v-if="hovered.uptime !== null" class="ml-1.5 text-emerald-300">
           {{ hovered.uptime }}%
         </span>
-        <span v-else class="ml-1.5 text-slate-400">No data</span>
+        <span v-else class="ml-1.5 text-slate-400">{{ t('status.noData') }}</span>
       </div>
       <div v-if="hovered.total > 0" class="tabular-nums text-[11px] text-slate-300">
-        {{ hovered.up }} up · {{ hovered.down }} down
-        <span v-if="hovered.avgPing !== null"> · avg {{ hovered.avgPing }}ms</span>
+        {{ t('status.daySummary', { up: hovered.up, down: hovered.down }) }}
+        <span v-if="hovered.avgPing !== null"> · {{ t('status.dayAvgPing', { ping: hovered.avgPing }) }}</span>
       </div>
     </div>
 
-    <div class="flex h-5 items-stretch gap-[2px]">
+    <div class="flex h-5 items-stretch gap-[1px] sm:gap-[2px]">
       <div
         v-for="(slot, idx) in slots"
         :key="slot.day"

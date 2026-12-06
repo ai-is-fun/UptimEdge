@@ -1,6 +1,16 @@
-export function formatDuration(totalSeconds: number, locale = 'en'): string {
-  const sec = Math.max(0, Math.round(totalSeconds))
-  const isZh = locale.toLowerCase().startsWith('zh')
+import { i18n } from '../i18n/index.ts'
+
+function resolveLocale(locale?: string): string {
+  if (locale && locale.trim()) {
+    return locale.trim()
+  }
+  return String(i18n.global.locale.value || 'en')
+}
+
+export function formatDuration(totalSeconds: number, locale?: string): string {
+  const safeSeconds = Number.isFinite(totalSeconds) ? totalSeconds : 0
+  const sec = Math.max(0, Math.round(safeSeconds))
+  const isZh = resolveLocale(locale).toLowerCase().startsWith('zh')
 
   if (sec < 60) {
     return isZh ? `${sec} 秒` : `${sec}s`
@@ -20,13 +30,22 @@ export function formatDuration(totalSeconds: number, locale = 'en'): string {
   return parts.join(' ')
 }
 
-export function formatDateTime(value: number | string): string {
+export function formatDateTime(value: number | string, locale?: string): string {
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return String(value)
+  }
   const date = typeof value === 'number' ? new Date(value * 1000) : new Date(value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString()
+  return date.toLocaleString(resolveLocale(locale))
 }
 
-export function formatShortTime(ms: number): string {
+export function formatShortTime(ms: number, locale?: string): string {
+  if (!Number.isFinite(ms)) return ''
   const d = new Date(ms)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString(resolveLocale(locale), {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
 }

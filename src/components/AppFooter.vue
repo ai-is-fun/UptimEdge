@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
 withDefaults(
   defineProps<{
     customFooter?: string
@@ -19,7 +23,7 @@ withDefaults(
     <div class="mx-auto max-w-5xl px-4 text-center text-xs text-slate-500 dark:text-slate-400">
       <div v-if="customFooter" v-html="customFooter" />
       <p v-else>
-        Powered by
+        {{ t('footer.poweredByPrefix') }}
         <a
           href="https://github.com/ai-is-fun/UptimEdge"
           target="_blank"
@@ -28,7 +32,7 @@ withDefaults(
         >
           UptimEdge
         </a>
-        · Serverless monitoring on Cloudflare Workers &amp; D1.
+        {{ t('footer.poweredBySuffix') }}
       </p>
     </div>
   </footer>

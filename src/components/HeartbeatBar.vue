@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { getStatusBarColor } from '@shared/color'
 import { STATUS, type HeartbeatRecord } from '@shared/types'
 import { codeToCountry } from '@/utils/iata'
+import { formatDateTime } from '@/utils/time'
 
 const props = withDefaults(
   defineProps<{
@@ -17,7 +18,7 @@ const props = withDefaults(
   }
 )
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const hoveredIdx = ref<number | null>(null)
 
 const paddedSlots = computed<(HeartbeatRecord | null)[]>(() => {
@@ -52,7 +53,7 @@ function statusLabel(st: number): string {
         </span>
       </div>
       <div class="tabular-nums mt-0.5 text-[11px] text-slate-300">
-        {{ new Date(hoveredItem.checkedAt * 1000).toLocaleString() }}
+        {{ formatDateTime(hoveredItem.checkedAt, locale) }}
         <span v-if="hoveredItem.location"> · {{ codeToCountry(hoveredItem.location) }}</span>
       </div>
       <div v-if="hoveredItem.msg" class="mt-0.5 truncate text-[11px] text-slate-400">
@@ -62,7 +63,7 @@ function statusLabel(st: number): string {
 
     <div
       class="flex items-stretch"
-      :class="compact ? 'h-4 gap-[2px]' : 'h-7 gap-[3px]'"
+      :class="compact ? 'h-4 gap-[2px]' : 'h-7 gap-[1.5px] sm:gap-[3px]'"
     >
       <div
         v-for="(hb, idx) in paddedSlots"

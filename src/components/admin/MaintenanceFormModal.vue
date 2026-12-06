@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MaintenanceRecord, MonitorRecord, StatusPageRecord } from '@shared/types'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { NAlert, NButton, NDatePicker, NForm, NFormItem, NInput, NSelect } from 'naive-ui'
+import AdminModal from '@/components/admin/AdminModal.vue'
 
 const props = defineProps<{
   open: boolean
@@ -20,8 +21,8 @@ const { t } = useI18n()
 
 const title = ref('')
 const body = ref('')
-const startLocal = ref('')
-const endLocal = ref('')
+const startMs = ref<number | null>(null)
+const endMs = ref<number | null>(null)
 const color = ref<MaintenanceRecord['color']>('amber')
 const statusPageSlug = ref('')
 const monitorIds = ref<string[]>([])
@@ -29,12 +30,18 @@ const monitorIds = ref<string[]>([])
 const saving = ref(false)
 const formError = ref('')
 
-function toDatetimeLocal(unixSec?: number | null): string {
-  if (!unixSec) return ''
-  const d = new Date(unixSec * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+const colorOptions = computed(() => [
+  { label: t('admin.maintenanceForm.colorAmber'), value: 'amber' },
+  { label: t('admin.maintenanceForm.colorBlue'), value: 'blue' },
+  { label: t('admin.maintenanceForm.colorRed'), value: 'red' },
+  { label: t('admin.maintenanceForm.colorEmerald'), value: 'emerald' },
+  { label: t('admin.maintenanceForm.colorSlate'), value: 'slate' },
+])
+const pageOptions = computed(() => [
+  { label: t('admin.maintenanceForm.allStatusPages'), value: '' },
+  ...props.statusPages.map((sp) => ({ label: `${sp.title} (/status/${sp.slug})`, value: sp.slug })),
+])
+const monitorOptions = computed(() => props.monitors.map((m) => ({ label: m.name, value: m.id })))
 
 watch(
   () => [props.open, props.maintenance] as const,
@@ -44,16 +51,16 @@ watch(
     if (m) {
       title.value = m.title
       body.value = m.body
-      startLocal.value = toDatetimeLocal(m.startAt)
-      endLocal.value = toDatetimeLocal(m.endAt)
+      startMs.value = m.startAt * 1000
+      endMs.value = m.endAt ? m.endAt * 1000 : null
       color.value = m.color
       statusPageSlug.value = m.statusPageSlug
       monitorIds.value = [...m.monitorIds]
     } else {
       title.value = ''
       body.value = ''
-      startLocal.value = toDatetimeLocal(Math.floor(Date.now() / 1000))
-      endLocal.value = ''
+      startMs.value = Date.now()
+      endMs.value = null
       color.value = 'amber'
       statusPageSlug.value = ''
       monitorIds.value = []
@@ -62,24 +69,20 @@ watch(
   { immediate: true }
 )
 
-function toggleMonitor(id: string) {
-  if (monitorIds.value.includes(id)) {
-    monitorIds.value = monitorIds.value.filter((x) => x !== id)
-  } else {
-    monitorIds.value = [...monitorIds.value, id]
-  }
-}
-
 async function handleSave() {
   formError.value = ''
-  if (!title.value.trim() || !body.value.trim() || !startLocal.value) {
-    formError.value = 'Title, description, and start time are required.'
+  if (!title.value.trim() || !body.value.trim() || startMs.value === null) {
+    formError.value = t('admin.maintenanceForm.requiredFieldsWithBody')
     return
   }
-  const startAt = Math.floor(new Date(startLocal.value).getTime() / 1000)
-  const endAt = endLocal.value ? Math.floor(new Date(endLocal.value).getTime() / 1000) : null
+  const startAt = Math.floor(startMs.value / 1000)
+  const endAt = endMs.value !== null ? Math.floor(endMs.value / 1000) : null
   if (!Number.isFinite(startAt)) {
-    formError.value = 'Invalid start time.'
+    formError.value = t('admin.maintenanceForm.invalidStartTime')
+    return
+  }
+  if (endAt !== null && endAt <= startAt) {
+    formError.value = t('admin.maintenanceForm.endBeforeStart')
     return
   }
 
@@ -116,102 +119,76 @@ async function handleSave() {
 </script>
 
 <template>
-  <ModalDialog
+  <AdminModal
     :open="open"
-    :title="maintenance ? 'Edit Maintenance' : 'Schedule Maintenance'"
+    :title="maintenance ? t('admin.maintenanceForm.editTitle') : t('admin.maintenanceForm.newTitle')"
     max-width="40rem"
     @close="emit('close')"
   >
-    <div class="space-y-4">
-      <div class="grid gap-3 sm:grid-cols-3">
-        <div class="sm:col-span-2">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Title *
-          </label>
-          <input v-model="title" type="text" class="input-base" placeholder="Database Maintenance" />
+    <NForm label-placement="top" size="small" :show-feedback="false" @submit.prevent>
+      <div class="space-y-4">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <NFormItem :label="t('admin.maintenanceForm.title') + ' *'" class="sm:col-span-2">
+            <NInput v-model:value="title" :placeholder="t('admin.maintenanceForm.titlePlaceholder')" />
+          </NFormItem>
+          <NFormItem :label="t('admin.maintenanceForm.color')">
+            <NSelect v-model:value="color" :options="colorOptions" />
+          </NFormItem>
         </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Color
-          </label>
-          <select v-model="color" class="input-base">
-            <option value="amber">Amber</option>
-            <option value="blue">Blue</option>
-            <option value="red">Red</option>
-            <option value="emerald">Emerald</option>
-            <option value="slate">Slate</option>
-          </select>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <NFormItem :label="t('admin.maintenanceForm.startTime') + ' *'">
+            <NDatePicker
+              v-model:value="startMs"
+              type="datetime"
+              class="w-full"
+              :placeholder="t('admin.maintenanceForm.startTimePlaceholder')"
+            />
+          </NFormItem>
+          <NFormItem :label="t('admin.maintenanceForm.endTime')">
+            <NDatePicker
+              v-model:value="endMs"
+              type="datetime"
+              clearable
+              class="w-full"
+              :placeholder="t('admin.maintenanceForm.endTimePlaceholder')"
+            />
+          </NFormItem>
         </div>
-      </div>
 
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Start Time *
-          </label>
-          <input v-model="startLocal" type="datetime-local" class="input-base" />
+        <NFormItem :label="t('admin.maintenanceForm.statusPageScope')">
+          <NSelect v-model:value="statusPageSlug" :options="pageOptions" />
+        </NFormItem>
+
+        <NFormItem :label="t('admin.maintenanceForm.description') + ' *'">
+          <NInput
+            v-model:value="body"
+            type="textarea"
+            :autosize="{ minRows: 3, maxRows: 8 }"
+            :placeholder="t('admin.maintenanceForm.descriptionPlaceholder')"
+          />
+        </NFormItem>
+
+        <div v-if="monitors.length > 0">
+          <NFormItem :label="t('admin.maintenanceForm.affectedMonitors')">
+            <NSelect
+              v-model:value="monitorIds"
+              multiple
+              filterable
+              :options="monitorOptions"
+              :placeholder="t('admin.maintenanceForm.affectedMonitorsPlaceholder')"
+            />
+          </NFormItem>
+          <p class="mt-1 text-[11px] text-slate-400">{{ t('admin.maintenanceForm.affectedMonitorsHint') }}</p>
         </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            End Time (empty = ongoing)
-          </label>
-          <input v-model="endLocal" type="datetime-local" class="input-base" />
-        </div>
-      </div>
 
-      <div>
-        <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Status Page Scope
-        </label>
-        <select v-model="statusPageSlug" class="input-base">
-          <option value="">All Status Pages</option>
-          <option v-for="sp in statusPages" :key="sp.slug" :value="sp.slug">
-            {{ sp.title }} (/status/{{ sp.slug }})
-          </option>
-        </select>
+        <NAlert v-if="formError" type="error" :show-icon="false">{{ formError }}</NAlert>
       </div>
-
-      <div>
-        <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Description *
-        </label>
-        <textarea v-model="body" rows="3" class="input-base" placeholder="Details of the maintenance..." />
-      </div>
-
-      <div v-if="monitors.length > 0">
-        <label class="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Affected Monitors (alerts paused &amp; marked MAINTENANCE during window)
-        </label>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            v-for="m in monitors"
-            :key="m.id"
-            type="button"
-            class="cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition"
-            :class="
-              monitorIds.includes(m.id)
-                ? 'border-emerald-500 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10'
-            "
-            @click="toggleMonitor(m.id)"
-          >
-            {{ m.name }}
-          </button>
-        </div>
-      </div>
-
-      <p v-if="formError" class="text-xs font-medium text-red-600 dark:text-red-400">
-        {{ formError }}
-      </p>
-    </div>
+    </NForm>
 
     <template #footer>
-      <button type="button" class="btn-secondary" @click="emit('close')">
-        {{ t('admin.cancel') }}
-      </button>
-      <button type="button" class="btn-primary" :disabled="saving" @click="handleSave">
-        {{ t('admin.save') }}
-      </button>
+      <NButton @click="emit('close')">{{ t('admin.cancel') }}</NButton>
+      <NButton type="primary" :loading="saving" @click="handleSave">{{ t('admin.save') }}</NButton>
     </template>
-  </ModalDialog>
+  </AdminModal>
 </template>

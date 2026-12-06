@@ -16,7 +16,7 @@ const props = withDefaults(
   }
 )
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const colorClasses = computed(() => {
   if (props.upcoming) {
@@ -57,7 +57,7 @@ const affectedLabels = computed(() =>
           <span class="font-medium">
             {{ upcoming ? t('maintenance.scheduledFor') : t('maintenance.from') }}:
           </span>
-          {{ formatDateTime(maintenance.startAt) }}
+          {{ formatDateTime(maintenance.startAt, locale) }}
         </div>
         <div>
           <span class="font-medium">
@@ -65,7 +65,7 @@ const affectedLabels = computed(() =>
           </span>
           {{
             maintenance.endAt
-              ? formatDateTime(maintenance.endAt)
+              ? formatDateTime(maintenance.endAt, locale)
               : t('maintenance.untilFurtherNotice')
           }}
         </div>

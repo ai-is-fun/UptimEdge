@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Chart,
   LinearScale,
@@ -13,7 +14,7 @@ import {
 import type { HeartbeatRecord } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import { codeToCountry } from '@/utils/iata'
-import { formatShortTime } from '@/utils/time'
+import { formatDateTime, formatShortTime } from '@/utils/time'
 
 Chart.register(LinearScale, PointElement, LineElement, LineController, Tooltip, Filler)
 
@@ -27,6 +28,7 @@ const props = withDefaults(
   }
 )
 
+const { locale } = useI18n()
 const { isDark } = useTheme()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 let chartInstance: Chart<'line', { x: number; y: number; loc: string; msg: string }[]> | null = null
@@ -50,6 +52,7 @@ function renderChart() {
   if (points.length === 0) return
 
   const dark = isDark.value
+  const currentLocale = locale.value
   const gridColor = dark ? 'rgba(148, 163, 184, 0.1)' : 'rgba(15, 23, 42, 0.06)'
   const tickColor = dark ? '#94a3b8' : '#64748b'
   const lineColor = dark ? '#34d399' : '#059669'
@@ -90,7 +93,7 @@ function renderChart() {
           callbacks: {
             title: (items) => {
               const raw = items[0]?.raw as { x: number } | undefined
-              return raw ? new Date(raw.x).toLocaleString() : ''
+              return raw ? formatDateTime(Math.floor(raw.x / 1000), currentLocale) : ''
             },
             label: (item) => {
               const raw = item.raw as { y: number; loc: string }
@@ -109,7 +112,7 @@ function renderChart() {
             maxTicksLimit: 6,
             maxRotation: 0,
             font: { size: 11 },
-            callback: (val) => formatShortTime(Number(val)),
+            callback: (val) => formatShortTime(Number(val), currentLocale),
           },
         },
         y: {
@@ -131,7 +134,7 @@ function renderChart() {
 }
 
 onMounted(renderChart)
-watch(() => [props.heartbeats, isDark.value], renderChart, { deep: false })
+watch(() => [props.heartbeats, isDark.value, locale.value], renderChart, { deep: false })
 onUnmounted(() => {
   chartInstance?.destroy()
 })

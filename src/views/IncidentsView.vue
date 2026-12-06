@@ -31,7 +31,10 @@ function onHashChange() {
 async function load() {
   loading.value = true
   try {
-    const resp = await fetch('/api/status', { credentials: 'same-origin' })
+    const resp = await fetch('/api/status', {
+      headers: { 'X-UptimEdge-UI': '1' },
+      credentials: 'same-origin',
+    })
     if (resp.status === 401) {
       const data = (await resp.json().catch(() => ({}))) as { slug?: string; title?: string }
       authLocked.value = { slug: data.slug || 'default', title: data.title || 'UptimEdge' }
@@ -104,7 +107,7 @@ const filtered = computed(() => {
             {{ t('incidents.title') }}
           </h1>
 
-          <select v-model="selectedMonitor" class="input-base sm:max-w-xs">
+          <select v-model="selectedMonitor" class="input-base sm:max-w-xs" :aria-label="t('status.filterMonitor')">
             <option value="">{{ t('incidents.allMonitors') }}</option>
             <option v-for="m in payload?.monitors ?? []" :key="m.id" :value="m.id">
               {{ m.name }}

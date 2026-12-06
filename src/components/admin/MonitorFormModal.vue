@@ -1,7 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, Trash2, Play, CheckCircle2, AlertCircle, Copy } from '@lucide/vue'
+import {
+  NAlert,
+  NButton,
+  NCheckbox,
+  NDrawer,
+  NDrawerContent,
+  NForm,
+  NFormItem,
+  NInput,
+  NInputNumber,
+  NSelect,
+  NTabPane,
+  NTabs,
+  NTag,
+} from 'naive-ui'
 import type {
   CheckExecutionResult,
   MonitorConfigExtra,
@@ -9,8 +24,9 @@ import type {
   MonitorType,
   NotificationChannel,
 } from '@shared/types'
-import { useToast } from '@/composables/useToast'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { DEFAULT_INTERVAL_SEC, validateIntervalSec } from '@shared/interval'
+import { useAdminFeedback } from '@/composables/useAdminFeedback'
+import IntervalPicker from '@/components/admin/IntervalPicker.vue'
 
 const props = defineProps<{
   open: boolean
@@ -25,31 +41,36 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const toast = useToast()
+const toast = useAdminFeedback()
+const activeTab = ref('basic')
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
 
-const TYPES: { value: MonitorType; label: string }[] = [
-  { value: 'http', label: 'HTTP(S)' },
-  { value: 'tcp', label: 'TCP Port' },
-  { value: 'dns', label: 'DNS (DoH)' },
-  { value: 'push', label: 'Push Heartbeat' },
-]
+function onResize() {
+  viewportWidth.value = window.innerWidth
+}
 
-const INTERVAL_OPTIONS = [
-  { value: 60, label: '1 min (60s)' },
-  { value: 120, label: '2 min' },
-  { value: 300, label: '5 min' },
-  { value: 600, label: '10 min' },
-  { value: 900, label: '15 min' },
-  { value: 1800, label: '30 min' },
-  { value: 3600, label: '1 hour' },
-]
+onMounted(() => window.addEventListener('resize', onResize))
+onUnmounted(() => window.removeEventListener('resize', onResize))
+
+const TYPES = computed<{ value: MonitorType; label: string }[]>(() => [
+  { value: 'http', label: t('admin.monitorForm.typeHttp') },
+  { value: 'tcp', label: t('admin.monitorForm.typeTcp') },
+  { value: 'dns', label: t('admin.monitorForm.typeDns') },
+  { value: 'push', label: t('admin.monitorForm.typePush') },
+])
+
+const METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'HEAD', 'OPTIONS'].map((m) => ({ label: m, value: m }))
+const DNS_TYPE_OPTIONS = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'].map((m) => ({ label: m, value: m }))
+const channelOptions = computed(() =>
+  props.channels.map((c) => ({ label: `${c.name} (${c.type})`, value: c.id }))
+)
 
 const id = ref('')
 const name = ref('')
 const type = ref<MonitorType>('http')
 const active = ref(true)
 const groupName = ref('')
-const intervalSec = ref(60)
+const intervalSec = ref(DEFAULT_INTERVAL_SEC)
 const timeoutMs = ref(10000)
 const maxRetries = ref(1)
 const target = ref('')
@@ -89,6 +110,7 @@ watch(
     if (!isOpen) return
     formError.value = ''
     testResult.value = null
+    activeTab.value = 'basic'
 
     if (mon) {
       id.value = mon.id
@@ -131,7 +153,7 @@ watch(
       type.value = 'http'
       active.value = true
       groupName.value = ''
-      intervalSec.value = 60
+      intervalSec.value = DEFAULT_INTERVAL_SEC
       timeoutMs.value = 10000
       maxRetries.value = 1
       target.value = 'https://'
@@ -167,22 +189,21 @@ const pushEndpointPreview = computed(() => {
   return `${window.location.origin}/api/push/${pushToken.value}?status=up&msg=OK&ping=`
 })
 
-function toggleChannel(chId: string) {
-  if (selectedChannelIds.value.includes(chId)) {
-    selectedChannelIds.value = selectedChannelIds.value.filter((x) => x !== chId)
-  } else {
-    selectedChannelIds.value = [...selectedChannelIds.value, chId]
-  }
-}
-
 function buildPayload() {
   formError.value = ''
   if (!name.value.trim()) {
-    formError.value = 'Monitor name is required.'
+    formError.value = t('admin.monitorForm.nameRequired')
     return null
   }
   if (type.value !== 'push' && !target.value.trim()) {
-    formError.value = 'Target is required.'
+    formError.value = t('admin.monitorForm.targetRequired')
+    return null
+  }
+
+  const intervalCheck = validateIntervalSec(intervalSec.value)
+  if (!intervalCheck.ok) {
+    formError.value = t('admin.monitorForm.invalidInterval')
+    activeTab.value = 'basic'
     return null
   }
 
@@ -229,7 +250,7 @@ function buildPayload() {
     type: type.value,
     active: active.value,
     groupName: groupName.value.trim(),
-    intervalSec: Number(intervalSec.value) || 60,
+    intervalSec: intervalCheck.value,
     timeoutMs: Number(timeoutMs.value) || 10000,
     maxRetries: Number(maxRetries.value ?? 1),
     target: type.value === 'push' ? '' : target.value.trim(),
@@ -300,365 +321,229 @@ async function copyPushUrl() {
 </script>
 
 <template>
-  <ModalDialog
-    :open="open"
-    :title="monitor ? t('admin.editMonitor') : t('admin.newMonitor')"
-    max-width="46rem"
-    @close="emit('close')"
+  <NDrawer
+    :show="open"
+    placement="right"
+    :width="Math.min(640, viewportWidth)"
+    :mask-closable="false"
+    :auto-focus="false"
+    @update:show="(v: boolean) => !v && emit('close')"
   >
-    <div class="space-y-4">
-      <!-- Type Selector -->
-      <div>
-        <label class="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Monitor Type
-        </label>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <button
-            v-for="item in TYPES"
-            :key="item.value"
-            type="button"
-            class="cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold transition"
-            :class="
-              type === item.value
-                ? 'border-emerald-500 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10'
-            "
-            @click="type = item.value"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </div>
+    <NDrawerContent
+      :title="monitor ? t('admin.editMonitor') : t('admin.newMonitor')"
+      closable
+      :native-scrollbar="false"
+    >
+      <NForm label-placement="top" size="small" :show-feedback="false" class="monitor-form" @submit.prevent>
+        <NTabs v-model:value="activeTab" type="line" animated>
+          <!-- Basic & Schedule -->
+          <NTabPane name="basic" :tab="t('admin.monitorForm.tabBasic')">
+            <div class="space-y-4 pt-1">
+              <NFormItem :label="t('admin.monitorForm.monitorType')">
+                <NSelect v-model:value="type" :options="TYPES" :virtual-scroll="false" />
+              </NFormItem>
 
-      <!-- Name & Group -->
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Friendly Name *
-          </label>
-          <input v-model="name" type="text" class="input-base" placeholder="Production API" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Group (optional)
-          </label>
-          <input v-model="groupName" type="text" class="input-base" placeholder="Core Services" />
-        </div>
-      </div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <NFormItem :label="t('admin.monitorForm.friendlyName') + ' *'">
+                  <NInput v-model:value="name" :placeholder="t('admin.monitorForm.friendlyNamePlaceholder')" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.group')">
+                  <NInput v-model:value="groupName" :placeholder="t('admin.monitorForm.groupPlaceholder')" />
+                </NFormItem>
+              </div>
 
-      <!-- Target per type -->
-      <div v-if="type === 'http'" class="grid gap-3 sm:grid-cols-4">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Method
-          </label>
-          <select v-model="method" class="input-base">
-            <option value="GET">GET</option>
-            <option value="POST">POST</option>
-            <option value="PUT">PUT</option>
-            <option value="PATCH">PATCH</option>
-            <option value="HEAD">HEAD</option>
-            <option value="OPTIONS">OPTIONS</option>
-          </select>
-        </div>
-        <div class="sm:col-span-3">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            URL * (supports ${SECRET})
-          </label>
-          <input
-            v-model="target"
-            type="text"
-            class="input-base font-mono"
-            placeholder="https://api.example.com/health"
-          />
-        </div>
-      </div>
+              <div v-if="type === 'http'" class="grid gap-3 sm:grid-cols-4">
+                <NFormItem :label="t('admin.monitorForm.method')">
+                  <NSelect v-model:value="method" :options="METHOD_OPTIONS" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.url') + ' *'" class="sm:col-span-3">
+                  <NInput v-model:value="target" :placeholder="t('admin.monitorForm.urlPlaceholder')" />
+                </NFormItem>
+                <p class="text-[11px] text-slate-400 sm:col-span-4">{{ t('admin.monitorForm.urlHint') }}</p>
+              </div>
 
-      <div v-else-if="type === 'tcp'">
-        <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Host &amp; Port * (`host:port`)
-        </label>
-        <input v-model="target" type="text" class="input-base font-mono" placeholder="1.1.1.1:443" />
-      </div>
+              <NFormItem v-else-if="type === 'tcp'" :label="t('admin.monitorForm.hostPort') + ' *'">
+                <NInput v-model:value="target" :placeholder="t('admin.monitorForm.hostPortPlaceholder')" />
+              </NFormItem>
 
-      <div v-else-if="type === 'dns'" class="grid gap-3 sm:grid-cols-3">
-        <div class="sm:col-span-2">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Hostname *
-          </label>
-          <input v-model="target" type="text" class="input-base font-mono" placeholder="example.com" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Record Type
-          </label>
-          <select v-model="dnsRecordType" class="input-base">
-            <option value="A">A</option>
-            <option value="AAAA">AAAA</option>
-            <option value="CNAME">CNAME</option>
-            <option value="MX">MX</option>
-            <option value="TXT">TXT</option>
-            <option value="NS">NS</option>
-          </select>
-        </div>
-        <div class="sm:col-span-2">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Expected Record Value (optional substring match)
-          </label>
-          <input v-model="dnsExpected" type="text" class="input-base font-mono" placeholder="93.184.216.34" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            DoH Resolver (optional)
-          </label>
-          <input
-            v-model="dohUrl"
-            type="text"
-            class="input-base font-mono"
-            placeholder="https://cloudflare-dns.com/dns-query"
-          />
-        </div>
-      </div>
+              <div v-else-if="type === 'dns'" class="grid gap-3 sm:grid-cols-3">
+                <NFormItem :label="t('admin.monitorForm.hostname') + ' *'" class="sm:col-span-2">
+                  <NInput v-model:value="target" :placeholder="t('admin.monitorForm.hostnamePlaceholder')" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.recordType')">
+                  <NSelect v-model:value="dnsRecordType" :options="DNS_TYPE_OPTIONS" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.expectedRecordValue')" class="sm:col-span-2">
+                  <NInput v-model:value="dnsExpected" :placeholder="t('admin.monitorForm.expectedRecordPlaceholder')" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.dohResolver')">
+                  <NInput v-model:value="dohUrl" :placeholder="t('admin.monitorForm.dohResolverPlaceholder')" />
+                </NFormItem>
+              </div>
 
-      <div v-else-if="type === 'push'" class="rounded-xl bg-slate-50 p-3.5 text-xs dark:bg-white/[0.04]">
-        <div class="font-semibold text-slate-800 dark:text-slate-200">
-          Passive Heartbeat / Cron Job Monitor
-        </div>
-        <p class="mt-1 text-slate-500 dark:text-slate-400">
-          A unique push token URL is generated automatically on save. Your internal script or server
-          pings it on schedule; if missed beyond the interval, UptimEdge marks it DOWN and alerts you.
-        </p>
-        <div v-if="pushEndpointPreview" class="mt-2.5 flex items-center gap-2">
-          <input
-            :value="pushEndpointPreview"
-            readonly
-            class="input-base font-mono text-xs"
-          />
-          <button type="button" class="btn-secondary shrink-0" @click="copyPushUrl">
-            <Copy class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
+              <NAlert v-else-if="type === 'push'" type="info" :title="t('admin.monitorForm.pushTitle')" :bordered="false">
+                <p>{{ t('admin.monitorForm.pushDesc') }}</p>
+                <div v-if="pushEndpointPreview" class="mt-2 flex items-center gap-2">
+                  <NInput :value="pushEndpointPreview" readonly size="small" />
+                  <NButton size="small" secondary :aria-label="t('common.copy')" @click="copyPushUrl">
+                    <Copy class="h-3.5 w-3.5" />
+                  </NButton>
+                </div>
+              </NAlert>
 
-      <!-- Scheduling & Retries -->
-      <div class="grid gap-3 sm:grid-cols-3">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Heartbeat Interval
-          </label>
-          <select v-model.number="intervalSec" class="input-base">
-            <option v-for="opt in INTERVAL_OPTIONS" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Retries Before DOWN
-          </label>
-          <input v-model.number="maxRetries" type="number" min="0" max="10" class="input-base" />
-        </div>
-        <div v-if="type !== 'push'">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Timeout (ms)
-          </label>
-          <input v-model.number="timeoutMs" type="number" min="1000" max="60000" class="input-base" />
-        </div>
-      </div>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <NFormItem :label="t('admin.monitorForm.interval')" class="sm:col-span-3">
+                  <IntervalPicker :key="`${open}-${monitor?.id ?? 'new'}`" v-model="intervalSec" class="w-full" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.retries')">
+                  <NInputNumber v-model:value="maxRetries" :min="0" :max="10" :precision="0" class="w-full" />
+                </NFormItem>
+                <NFormItem v-if="type !== 'push'" :label="t('admin.monitorForm.timeoutMs')">
+                  <NInputNumber v-model:value="timeoutMs" :min="1000" :max="60000" :step="1000" :precision="0" class="w-full" />
+                </NFormItem>
+              </div>
+            </div>
+          </NTabPane>
 
-      <!-- HTTP Advanced -->
-      <template v-if="type === 'http'">
-        <div class="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Expected Codes (empty = 2xx)
-            </label>
-            <input v-model="expectedCodesStr" type="text" class="input-base" placeholder="200, 204" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Required Keyword
-            </label>
-            <input v-model="keyword" type="text" class="input-base" placeholder="healthy" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Forbidden Keyword
-            </label>
-            <input v-model="forbiddenKeyword" type="text" class="input-base" placeholder="error" />
-          </div>
-        </div>
+          <!-- Advanced -->
+          <NTabPane name="advanced" :tab="t('admin.monitorForm.tabAdvanced')">
+            <div class="space-y-4 pt-1">
+              <template v-if="type === 'http'">
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <NFormItem :label="t('admin.monitorForm.expectedCodes')">
+                    <NInput v-model:value="expectedCodesStr" :placeholder="t('admin.monitorForm.expectedCodesPlaceholder')" />
+                  </NFormItem>
+                  <NFormItem :label="t('admin.monitorForm.requiredKeyword')">
+                    <NInput v-model:value="keyword" :placeholder="t('admin.monitorForm.requiredKeywordPlaceholder')" />
+                  </NFormItem>
+                  <NFormItem :label="t('admin.monitorForm.forbiddenKeyword')">
+                    <NInput v-model:value="forbiddenKeyword" :placeholder="t('admin.monitorForm.forbiddenKeywordPlaceholder')" />
+                  </NFormItem>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <NFormItem :label="t('admin.monitorForm.jsonPath')">
+                    <NInput v-model:value="jsonPath" :placeholder="t('admin.monitorForm.jsonPathPlaceholder')" />
+                  </NFormItem>
+                  <NFormItem :label="t('admin.monitorForm.expectedJsonValue')">
+                    <NInput v-model:value="jsonExpected" :placeholder="t('admin.monitorForm.expectedJsonPlaceholder')" />
+                  </NFormItem>
+                </div>
 
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              JSON Path Assertion (optional, e.g. `data.status`)
-            </label>
-            <input v-model="jsonPath" type="text" class="input-base font-mono" placeholder="status" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Expected JSON Value
-            </label>
-            <input v-model="jsonExpected" type="text" class="input-base font-mono" placeholder="ok" />
-          </div>
-        </div>
+                <div>
+                  <div class="mb-1 flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
+                      {{ t('admin.monitorForm.customHeaders') }}
+                    </span>
+                    <NButton size="tiny" text type="primary" @click="headerRows.push({ key: '', value: '' })">
+                      <Plus class="mr-1 h-3.5 w-3.5" /> {{ t('admin.monitorForm.addHeader') }}
+                    </NButton>
+                  </div>
+                  <p class="mb-2 text-[11px] text-slate-400">{{ t('admin.monitorForm.customHeadersHint') }}</p>
+                  <div v-if="headerRows.length > 0" class="space-y-2">
+                    <div v-for="(row, idx) in headerRows" :key="idx" class="flex items-center gap-2">
+                      <NInput v-model:value="row.key" :placeholder="t('admin.monitorForm.headerKeyPlaceholder')" />
+                      <NInput v-model:value="row.value" :placeholder="t('admin.monitorForm.headerValuePlaceholder')" />
+                      <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="headerRows.splice(idx, 1)">
+                        <Trash2 class="h-4 w-4" />
+                      </NButton>
+                    </div>
+                  </div>
+                </div>
 
-        <div>
-          <div class="mb-1 flex items-center justify-between">
-            <label class="text-xs font-medium text-slate-600 dark:text-slate-300">
-              Custom Headers (supports ${SECRET})
-            </label>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400"
-              @click="headerRows.push({ key: '', value: '' })"
-            >
-              <Plus class="h-3.5 w-3.5" /> Add Header
-            </button>
-          </div>
-          <div v-if="headerRows.length > 0" class="space-y-2">
-            <div v-for="(row, idx) in headerRows" :key="idx" class="flex items-center gap-2">
-              <input v-model="row.key" type="text" class="input-base" placeholder="Authorization" />
-              <input v-model="row.value" type="text" class="input-base font-mono" placeholder="Bearer ${API_TOKEN}" />
-              <button
-                type="button"
-                class="rounded-lg p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-500"
-                @click="headerRows.splice(idx, 1)"
-              >
-                <Trash2 class="h-4 w-4" />
-              </button>
+                <NFormItem v-if="['POST', 'PUT', 'PATCH'].includes(method)" :label="t('admin.monitorForm.requestBody')">
+                  <NInput
+                    v-model:value="body"
+                    type="textarea"
+                    :autosize="{ minRows: 2, maxRows: 8 }"
+                    :placeholder="t('admin.monitorForm.requestBodyPlaceholder')"
+                  />
+                </NFormItem>
+
+                <NCheckbox v-model:checked="followRedirects">{{ t('admin.monitorForm.followRedirects') }}</NCheckbox>
+              </template>
+
+              <template v-if="type === 'http' || type === 'tcp'">
+                <NFormItem :label="t('admin.monitorForm.geoProxy')">
+                  <NInput v-model:value="checkProxy" :placeholder="t('admin.monitorForm.geoProxyPlaceholder')" />
+                </NFormItem>
+                <NCheckbox v-model:checked="checkProxyFallback">{{ t('admin.monitorForm.geoProxyFallbackLabel') }}</NCheckbox>
+              </template>
+
+              <p v-if="type === 'push' || type === 'dns'" class="py-6 text-center text-xs text-slate-400">
+                {{ t('admin.monitorForm.noAdvanced') }}
+              </p>
+
+              <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
+                {{ t('admin.monitorForm.availableSecrets') }}
+                <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1" :bordered="false">
+                  ${{ '{' + k + '}' }}
+                </NTag>
+              </div>
+            </div>
+          </NTabPane>
+
+          <!-- Notifications & Display -->
+          <NTabPane name="display" :tab="t('admin.monitorForm.tabNotifyDisplay')">
+            <div class="space-y-4 pt-1">
+              <NFormItem :label="t('admin.monitorForm.notificationChannels')">
+                <NSelect
+                  v-model:value="selectedChannelIds"
+                  multiple
+                  :options="channelOptions"
+                  :placeholder="t('admin.monitorForm.notificationChannelsPlaceholder')"
+                />
+              </NFormItem>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <NFormItem :label="t('admin.monitorForm.publicUrl')">
+                  <NInput v-model:value="publicUrl" :placeholder="t('admin.monitorForm.publicUrlPlaceholder')" />
+                </NFormItem>
+                <NFormItem :label="t('admin.monitorForm.description')">
+                  <NInput v-model:value="description" :placeholder="t('admin.monitorForm.descriptionPlaceholder')" />
+                </NFormItem>
+              </div>
+              <div class="flex flex-col gap-2">
+                <NCheckbox v-model:checked="active">{{ t('admin.monitorForm.active') }}</NCheckbox>
+                <NCheckbox v-model:checked="hideLatencyChart">{{ t('admin.monitorForm.hideChart') }}</NCheckbox>
+              </div>
+            </div>
+          </NTabPane>
+        </NTabs>
+
+        <NAlert
+          v-if="testResult"
+          class="mt-4"
+          :type="testResult.up ? 'success' : 'error'"
+          :show-icon="false"
+        >
+          <div class="flex items-start gap-2.5 text-xs">
+            <CheckCircle2 v-if="testResult.up" class="mt-0.5 h-4 w-4 shrink-0" />
+            <AlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
+            <div class="min-w-0">
+              <div class="font-semibold">
+                {{
+                  testResult.up
+                    ? t('admin.monitorForm.dryRunUp', { ping: testResult.ping, msg: testResult.msg })
+                    : t('admin.monitorForm.dryRunDown', { ping: testResult.ping, msg: testResult.msg })
+                }}
+                <span v-if="testResult.location"> · {{ testResult.location }}</span>
+              </div>
             </div>
           </div>
-        </div>
+        </NAlert>
 
-        <div v-if="['POST', 'PUT', 'PATCH'].includes(method)">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Request Body
-          </label>
-          <textarea v-model="body" rows="2" class="input-base font-mono text-xs" />
+        <NAlert v-if="formError" class="mt-4" type="error" :show-icon="false">{{ formError }}</NAlert>
+      </NForm>
+
+      <template #footer>
+        <div class="flex w-full flex-wrap items-center justify-end gap-2">
+          <NButton v-if="type !== 'push'" secondary :loading="testing" class="mr-auto" @click="runDryTest">
+            <template #icon><Play class="h-3.5 w-3.5" /></template>
+            {{ testing ? t('admin.testing') : t('admin.test') }}
+          </NButton>
+          <NButton @click="emit('close')">{{ t('admin.cancel') }}</NButton>
+          <NButton type="primary" :loading="saving" @click="handleSave">{{ t('admin.save') }}</NButton>
         </div>
       </template>
-
-      <!-- Geo Proxy -->
-      <div v-if="type === 'http' || type === 'tcp'" class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Geo Check Proxy (optional: `worker://weur`, `globalping://...`)
-          </label>
-          <input v-model="checkProxy" type="text" class="input-base font-mono" placeholder="worker://weur" />
-        </div>
-        <div class="flex items-end pb-2">
-          <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-            <input v-model="checkProxyFallback" type="checkbox" class="rounded" />
-            <span>Fallback to local edge check if proxy errors</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Display options -->
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Public Clickable Link (optional)
-          </label>
-          <input v-model="publicUrl" type="url" class="input-base" placeholder="https://example.com" />
-        </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            Description / Tooltip (optional)
-          </label>
-          <input v-model="description" type="text" class="input-base" placeholder="Main edge API" />
-        </div>
-      </div>
-
-      <!-- Notification Channel Binding -->
-      <div v-if="channels.length > 0">
-        <label class="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">
-          Notification Channels
-        </label>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="ch in channels"
-            :key="ch.id"
-            type="button"
-            class="cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition"
-            :class="
-              selectedChannelIds.includes(ch.id)
-                ? 'border-emerald-500 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10'
-            "
-            @click="toggleChannel(ch.id)"
-          >
-            {{ ch.name }} ({{ ch.type }})
-          </button>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-5 pt-1 text-xs text-slate-700 dark:text-slate-300">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input v-model="active" type="checkbox" class="rounded" />
-          <span>Active</span>
-        </label>
-        <label v-if="type === 'http'" class="flex cursor-pointer items-center gap-2">
-          <input v-model="followRedirects" type="checkbox" class="rounded" />
-          <span>Follow Redirects</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input v-model="hideLatencyChart" type="checkbox" class="rounded" />
-          <span>Hide Chart on Public Page</span>
-        </label>
-      </div>
-
-      <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
-        Available Secrets:
-        <code v-for="k in secretKeys" :key="k" class="ml-1 rounded bg-slate-100 px-1 py-0.5 dark:bg-white/10">
-          ${{ '{' + k + '}' }}
-        </code>
-      </div>
-
-      <!-- Dry-run Result -->
-      <div
-        v-if="testResult"
-        class="flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs"
-        :class="
-          testResult.up
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-200'
-            : 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/35 dark:text-red-200'
-        "
-      >
-        <CheckCircle2 v-if="testResult.up" class="mt-0.5 h-4 w-4 shrink-0" />
-        <AlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-        <div>
-          <div class="font-semibold">
-            {{ testResult.up ? 'UP' : 'DOWN' }} · {{ testResult.ping }}ms · {{ testResult.location }}
-          </div>
-          <div class="mt-0.5 font-mono opacity-90">{{ testResult.msg }}</div>
-        </div>
-      </div>
-
-      <p v-if="formError" class="text-xs font-medium text-red-600 dark:text-red-400">
-        {{ formError }}
-      </p>
-    </div>
-
-    <template #footer>
-      <button
-        v-if="type !== 'push'"
-        type="button"
-        class="btn-secondary mr-auto"
-        :disabled="testing"
-        @click="runDryTest"
-      >
-        <Play class="h-3.5 w-3.5" />
-        <span>{{ testing ? t('admin.testing') : t('admin.test') }}</span>
-      </button>
-      <button type="button" class="btn-secondary" @click="emit('close')">
-        {{ t('admin.cancel') }}
-      </button>
-      <button type="button" class="btn-primary" :disabled="saving" @click="handleSave">
-        {{ t('admin.save') }}
-      </button>
-    </template>
-  </ModalDialog>
+    </NDrawerContent>
+  </NDrawer>
 </template>
