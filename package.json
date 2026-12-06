@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.26.0",
   "description": "Serverless uptime monitoring & status pages on a single Cloudflare Worker + D1",
   "scripts": {
     "dev": "vite",
