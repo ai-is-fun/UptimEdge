@@ -14,6 +14,7 @@ const SCHEMA_STATEMENTS = [
     active INTEGER NOT NULL DEFAULT 1,
     group_name TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0,
     interval_sec INTEGER NOT NULL DEFAULT 3600,
     timeout_ms INTEGER NOT NULL DEFAULT 10000,
     max_retries INTEGER NOT NULL DEFAULT 1,
@@ -101,6 +102,11 @@ export async function ensureSchema(env: Env): Promise<D1Database> {
   if (schemaReady) return db
 
   await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)))
+
+  const monitorCols = await db.prepare('PRAGMA table_info(monitors)').all<{ name: string }>()
+  if (!monitorCols.results.some((c) => c.name === 'pinned')) {
+    await db.prepare('ALTER TABLE monitors ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0').run()
+  }
 
   // Ensure a default status page exists on fresh deployments
   const existingPage = await db

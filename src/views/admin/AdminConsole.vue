@@ -4,6 +4,9 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Bell,
   CalendarClock,
   Check,
@@ -11,6 +14,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  GripVertical,
   KeyRound,
   LayoutGrid,
   Lock,
@@ -19,6 +23,8 @@ import {
   Moon,
   Monitor as MonitorIcon,
   Pause,
+  Pin,
+  PinOff,
   Play,
   Plus,
   RefreshCw,
@@ -33,6 +39,7 @@ import {
   RotateCcw,
 } from '@lucide/vue'
 import { getUptimeColor } from '@shared/color'
+import { compareMonitors, normalizeGroupKey, orderGroupKeys } from '@shared/sorting'
 import {
   STATUS,
   type AdminMonitorDetailResponse,
@@ -134,6 +141,8 @@ const settings = ref<GlobalSettings>({
   timezone: 'UTC',
   heartbeatRetentionDays: 14,
   defaultStatusPageSlug: 'default',
+  groupOrder: [],
+  pinnedGroups: [],
 })
 const secretKeys = ref<string[]>([])
 const globalSitePasswordSet = ref(false)
@@ -141,6 +150,8 @@ const globalSitePasswordSet = ref(false)
 // Split-pane monitor selection & filters
 const searchQuery = ref('')
 const statusFilter = ref<'all' | 'up' | 'down' | 'paused'>('all')
+const reorderMode = ref(false)
+const canReorder = computed(() => statusFilter.value === 'all' && searchQuery.value.trim().length === 0)
 const selectedMonitorId = ref<string | null>(null)
 const selectedDetail = ref<AdminMonitorDetailResponse | null>(null)
 const loadingDetail = ref(false)
@@ -353,16 +364,29 @@ const filteredMonitors = computed(() => {
 const existingGroups = computed(() => {
   const set = new Set<string>()
   for (const m of monitors.value) {
-    const name = m.groupName.trim()
+    const name = normalizeGroupKey(m.groupName)
     if (name) set.add(name)
   }
-  return Array.from(set).sort((a, b) => a.localeCompare(b))
+  return orderGroupKeys(
+    Array.from(set).sort((a, b) => a.localeCompare(b)),
+    settings.value.groupOrder,
+    settings.value.pinnedGroups
+  )
 })
 
+function getAllOrderedGroupKeys(): string[] {
+  const present = Array.from(new Set(monitors.value.map((m) => normalizeGroupKey(m.groupName))))
+  return orderGroupKeys(present, settings.value.groupOrder, settings.value.pinnedGroups)
+}
+
 const collapsedGroups = ref<string[]>([])
+const draggingGroupKey = ref<string | null>(null)
+const dragOverGroupKey = ref<string | null>(null)
+const draggingMonitorId = ref<string | null>(null)
+const dragOverMonitorId = ref<string | null>(null)
 
 function groupKeyForMonitor(mon: Pick<MonitorRecord, 'groupName'>): string {
-  const name = mon.groupName.trim()
+  const name = normalizeGroupKey(mon.groupName)
   return name ? `group:${name}` : '__ungrouped__'
 }
 
@@ -387,52 +411,39 @@ function ensureMonitorGroupExpanded(mon: Pick<MonitorRecord, 'groupName'>) {
 }
 
 const groupedMonitors = computed(() => {
-  const named = new Map<string, AdminMonitorOverviewItem[]>()
-  const ungrouped: AdminMonitorOverviewItem[] = []
-
+  const map = new Map<string, AdminMonitorOverviewItem[]>()
   for (const m of filteredMonitors.value) {
-    const name = m.groupName.trim()
-    if (!name) {
-      ungrouped.push(m)
-      continue
-    }
-    const list = named.get(name)
+    const gKey = normalizeGroupKey(m.groupName)
+    const list = map.get(gKey)
     if (list) list.push(m)
-    else named.set(name, [m])
+    else map.set(gKey, [m])
   }
+
+  const orderedKeys = orderGroupKeys(
+    Array.from(map.keys()),
+    settings.value.groupOrder,
+    settings.value.pinnedGroups
+  )
+  const pinnedGroupSet = new Set(
+    (settings.value.pinnedGroups ?? []).map((k) => normalizeGroupKey(k))
+  )
 
   const countDown = (items: AdminMonitorOverviewItem[]) =>
     items.filter((m) => m.active && m.currentStatus === STATUS.DOWN).length
 
-  const groups: Array<{
-    key: string
-    label: string
-    isUngrouped: boolean
-    items: AdminMonitorOverviewItem[]
-    downCount: number
-  }> = []
-
-  for (const [name, items] of named.entries()) {
-    groups.push({
-      key: `group:${name}`,
-      label: name,
-      isUngrouped: false,
+  return orderedKeys.map((gKey) => {
+    const items = [...(map.get(gKey) ?? [])].sort(compareMonitors)
+    return {
+      key: gKey ? `group:${gKey}` : '__ungrouped__',
+      groupKey: gKey,
+      label: gKey || t('admin.monitors.ungrouped'),
+      isUngrouped: gKey === '',
+      pinned: pinnedGroupSet.has(gKey),
+      pinnedCount: items.filter((m) => m.pinned).length,
       items,
       downCount: countDown(items),
-    })
-  }
-
-  if (ungrouped.length > 0) {
-    groups.push({
-      key: '__ungrouped__',
-      label: t('admin.monitors.ungrouped'),
-      isUngrouped: true,
-      items: ungrouped,
-      downCount: countDown(ungrouped),
-    })
-  }
-
-  return groups
+    }
+  })
 })
 
 const selectedPushUrl = computed(() => {
@@ -508,6 +519,293 @@ async function togglePauseMonitor(mon: MonitorRecord) {
     toast.success(t(mon.active ? 'admin.toast.pausedMonitor' : 'admin.toast.resumedMonitor', { name: mon.name }))
     await loadDashboard(true)
   }
+}
+
+async function togglePinMonitor(mon: MonitorRecord) {
+  const nextPinned = !mon.pinned
+  const gKey = normalizeGroupKey(mon.groupName)
+  const prevMonitors = monitors.value.map((m) => ({ ...m }))
+  const prevDetailPinned =
+    selectedDetail.value?.monitor.id === mon.id ? selectedDetail.value.monitor.pinned : undefined
+
+  const groupAll = monitors.value
+    .filter((m) => normalizeGroupKey(m.groupName) === gKey)
+    .sort(compareMonitors)
+  const target = groupAll.find((m) => m.id === mon.id)
+  if (target) {
+    const otherPinned = groupAll.filter((m) => m.id !== mon.id && m.pinned)
+    const otherUnpinned = groupAll.filter((m) => m.id !== mon.id && !m.pinned)
+    const rebuilt = nextPinned
+      ? [{ ...target, pinned: true }, ...otherPinned, ...otherUnpinned]
+      : [...otherPinned, { ...target, pinned: false }, ...otherUnpinned]
+    const nextMap = new Map(rebuilt.map((item, idx) => [item.id, { pinned: item.pinned, sortOrder: idx }]))
+    monitors.value = monitors.value
+      .map((m) => {
+        const upd = nextMap.get(m.id)
+        return upd ? { ...m, pinned: upd.pinned, sortOrder: upd.sortOrder } : m
+      })
+      .sort(compareMonitors)
+  }
+  if (selectedDetail.value?.monitor.id === mon.id) {
+    selectedDetail.value = {
+      ...selectedDetail.value,
+      monitor: { ...selectedDetail.value.monitor, pinned: nextPinned },
+    }
+  }
+
+  try {
+    const resp = await fetch(`/api/admin/monitors/${encodeURIComponent(mon.id)}/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ pinned: nextPinned }),
+    })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    toast.success(
+      t(nextPinned ? 'admin.toast.pinnedMonitor' : 'admin.toast.unpinnedMonitor', { name: mon.name })
+    )
+    await loadDashboard(true)
+  } catch {
+    monitors.value = prevMonitors
+    if (selectedDetail.value?.monitor.id === mon.id && prevDetailPinned !== undefined) {
+      selectedDetail.value = {
+        ...selectedDetail.value,
+        monitor: { ...selectedDetail.value.monitor, pinned: prevDetailPinned },
+      }
+    }
+    toast.error(t('admin.toast.orderSaveFailed'))
+  }
+}
+
+async function reorderMonitorWithinGroup(
+  mon: AdminMonitorOverviewItem,
+  computeNextPartition: (partition: AdminMonitorOverviewItem[]) => AdminMonitorOverviewItem[] | null
+) {
+  if (!canReorder.value) return
+  const gKey = normalizeGroupKey(mon.groupName)
+  const groupAll = monitors.value
+    .filter((m) => normalizeGroupKey(m.groupName) === gKey)
+    .sort(compareMonitors)
+  const pinnedList = groupAll.filter((m) => m.pinned)
+  const unpinnedList = groupAll.filter((m) => !m.pinned)
+  const targetPartition = mon.pinned ? pinnedList : unpinnedList
+  const nextPartition = computeNextPartition([...targetPartition])
+  if (!nextPartition) return
+
+  const mergedGroup = mon.pinned
+    ? [...nextPartition, ...unpinnedList]
+    : [...pinnedList, ...nextPartition]
+
+  const orderMap = new Map<string, number>()
+  const payloadItems = mergedGroup.map((item, idx) => {
+    orderMap.set(item.id, idx)
+    return { id: item.id, sortOrder: idx, pinned: item.pinned }
+  })
+
+  const prevMonitors = monitors.value.map((m) => ({ ...m }))
+  monitors.value = monitors.value
+    .map((m) => (orderMap.has(m.id) ? { ...m, sortOrder: orderMap.get(m.id)! } : m))
+    .sort(compareMonitors)
+
+  try {
+    const resp = await fetch('/api/admin/monitors/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ items: payloadItems }),
+    })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  } catch {
+    monitors.value = prevMonitors
+    toast.error(t('admin.toast.orderSaveFailed'))
+    await loadDashboard(true)
+  }
+}
+
+async function moveMonitor(mon: AdminMonitorOverviewItem, delta: -1 | 1) {
+  await reorderMonitorWithinGroup(mon, (partition) => {
+    const idx = partition.findIndex((m) => m.id === mon.id)
+    const nextIdx = idx + delta
+    if (idx < 0 || nextIdx < 0 || nextIdx >= partition.length) return null
+    const [item] = partition.splice(idx, 1)
+    partition.splice(nextIdx, 0, item)
+    return partition
+  })
+}
+
+async function dropMonitor(sourceId: string, targetId: string) {
+  if (!canReorder.value || sourceId === targetId) return
+  const source = monitors.value.find((m) => m.id === sourceId)
+  const target = monitors.value.find((m) => m.id === targetId)
+  if (!source || !target) return
+  if (normalizeGroupKey(source.groupName) !== normalizeGroupKey(target.groupName)) return
+  if (Boolean(source.pinned) !== Boolean(target.pinned)) return
+  await reorderMonitorWithinGroup(source, (partition) => {
+    const fromIdx = partition.findIndex((m) => m.id === sourceId)
+    const toIdx = partition.findIndex((m) => m.id === targetId)
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return null
+    const [item] = partition.splice(fromIdx, 1)
+    partition.splice(toIdx, 0, item)
+    return partition
+  })
+}
+
+async function persistGroupOrder(nextGroupOrder: string[], nextPinnedGroups: string[]): Promise<boolean> {
+  const prevOrder = [...(settings.value.groupOrder ?? [])]
+  const prevPinned = [...(settings.value.pinnedGroups ?? [])]
+  settings.value = {
+    ...settings.value,
+    groupOrder: nextGroupOrder,
+    pinnedGroups: nextPinnedGroups,
+  }
+  try {
+    const resp = await fetch('/api/admin/groups/order', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ groupOrder: nextGroupOrder, pinnedGroups: nextPinnedGroups }),
+    })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    return true
+  } catch {
+    settings.value = {
+      ...settings.value,
+      groupOrder: prevOrder,
+      pinnedGroups: prevPinned,
+    }
+    toast.error(t('admin.toast.orderSaveFailed'))
+    return false
+  }
+}
+
+async function togglePinGroup(groupKey: string, label: string) {
+  const ordered = getAllOrderedGroupKeys()
+  const pinnedSet = new Set((settings.value.pinnedGroups ?? []).map((k) => normalizeGroupKey(k)))
+  const currentPinned = ordered.filter((k) => pinnedSet.has(k))
+  const currentUnpinned = ordered.filter((k) => !pinnedSet.has(k))
+  const isPinned = pinnedSet.has(groupKey)
+  const nextPinned = isPinned
+    ? currentPinned.filter((k) => k !== groupKey)
+    : [groupKey, ...currentPinned.filter((k) => k !== groupKey)]
+  const nextUnpinned = isPinned
+    ? [groupKey, ...currentUnpinned.filter((k) => k !== groupKey)]
+    : currentUnpinned.filter((k) => k !== groupKey)
+  const ok = await persistGroupOrder([...nextPinned, ...nextUnpinned], nextPinned)
+  if (ok) {
+    toast.success(
+      t(isPinned ? 'admin.toast.unpinnedGroup' : 'admin.toast.pinnedGroup', { name: label })
+    )
+  }
+}
+
+async function moveGroup(groupKey: string, delta: -1 | 1) {
+  if (!canReorder.value) return
+  const ordered = getAllOrderedGroupKeys()
+  const pinnedSet = new Set((settings.value.pinnedGroups ?? []).map((k) => normalizeGroupKey(k)))
+  const pinned = ordered.filter((k) => pinnedSet.has(k))
+  const unpinned = ordered.filter((k) => !pinnedSet.has(k))
+  const partition = pinnedSet.has(groupKey) ? [...pinned] : [...unpinned]
+  const idx = partition.indexOf(groupKey)
+  const nextIdx = idx + delta
+  if (idx < 0 || nextIdx < 0 || nextIdx >= partition.length) return
+  const [item] = partition.splice(idx, 1)
+  partition.splice(nextIdx, 0, item)
+  const nextPinned = pinnedSet.has(groupKey) ? partition : pinned
+  const nextUnpinned = pinnedSet.has(groupKey) ? unpinned : partition
+  await persistGroupOrder([...nextPinned, ...nextUnpinned], nextPinned)
+}
+
+async function dropGroup(sourceKey: string, targetKey: string) {
+  if (!canReorder.value || sourceKey === targetKey) return
+  const ordered = getAllOrderedGroupKeys()
+  const pinnedSet = new Set((settings.value.pinnedGroups ?? []).map((k) => normalizeGroupKey(k)))
+  if (pinnedSet.has(sourceKey) !== pinnedSet.has(targetKey)) return
+  const pinned = ordered.filter((k) => pinnedSet.has(k))
+  const unpinned = ordered.filter((k) => !pinnedSet.has(k))
+  const partition = pinnedSet.has(sourceKey) ? [...pinned] : [...unpinned]
+  const fromIdx = partition.indexOf(sourceKey)
+  const toIdx = partition.indexOf(targetKey)
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return
+  const [item] = partition.splice(fromIdx, 1)
+  partition.splice(toIdx, 0, item)
+  const nextPinned = pinnedSet.has(sourceKey) ? partition : pinned
+  const nextUnpinned = pinnedSet.has(sourceKey) ? unpinned : partition
+  await persistGroupOrder([...nextPinned, ...nextUnpinned], nextPinned)
+}
+
+function clearDragState() {
+  draggingGroupKey.value = null
+  dragOverGroupKey.value = null
+  draggingMonitorId.value = null
+  dragOverMonitorId.value = null
+}
+
+function onGroupDragStart(e: DragEvent, groupKey: string) {
+  if (!canReorder.value) {
+    e.preventDefault()
+    return
+  }
+  draggingGroupKey.value = groupKey
+  draggingMonitorId.value = null
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', `group:${groupKey}`)
+  }
+}
+
+function onGroupDragOver(e: DragEvent, group: { groupKey: string; pinned: boolean }) {
+  if (draggingGroupKey.value === null || draggingGroupKey.value === group.groupKey) return
+  const pinnedSet = new Set((settings.value.pinnedGroups ?? []).map((k) => normalizeGroupKey(k)))
+  if (pinnedSet.has(draggingGroupKey.value) !== group.pinned) return
+  e.preventDefault()
+  dragOverGroupKey.value = group.groupKey
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+}
+
+function onGroupDragLeave(groupKey: string) {
+  if (dragOverGroupKey.value === groupKey) dragOverGroupKey.value = null
+}
+
+function onGroupDrop(e: DragEvent, group: { groupKey: string }) {
+  e.preventDefault()
+  const src = draggingGroupKey.value
+  clearDragState()
+  if (src !== null) void dropGroup(src, group.groupKey)
+}
+
+function onMonitorDragStart(e: DragEvent, mon: AdminMonitorOverviewItem) {
+  if (!canReorder.value) {
+    e.preventDefault()
+    return
+  }
+  draggingMonitorId.value = mon.id
+  draggingGroupKey.value = null
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', `monitor:${mon.id}`)
+  }
+}
+
+function onMonitorDragOver(e: DragEvent, mon: AdminMonitorOverviewItem) {
+  if (!draggingMonitorId.value || draggingMonitorId.value === mon.id) return
+  const src = monitors.value.find((m) => m.id === draggingMonitorId.value)
+  if (!src) return
+  if (normalizeGroupKey(src.groupName) !== normalizeGroupKey(mon.groupName)) return
+  if (Boolean(src.pinned) !== Boolean(mon.pinned)) return
+  e.preventDefault()
+  dragOverMonitorId.value = mon.id
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+}
+
+function onMonitorDragLeave(monitorId: string) {
+  if (dragOverMonitorId.value === monitorId) dragOverMonitorId.value = null
+}
+
+function onMonitorDrop(e: DragEvent, mon: AdminMonitorOverviewItem) {
+  e.preventDefault()
+  const srcId = draggingMonitorId.value
+  clearDragState()
+  if (srcId) void dropMonitor(srcId, mon.id)
 }
 
 async function cloneMonitor(id: string) {
@@ -990,6 +1288,16 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                     {{ t('admin.newMonitor') }}
                   </NButton>
                   <NButton
+                    :type="reorderMode ? 'primary' : 'default'"
+                    :secondary="!reorderMode"
+                    data-testid="toggle-reorder-mode"
+                    :title="reorderMode ? t('admin.monitors.doneReordering') : t('admin.monitors.reorder')"
+                    @click="reorderMode = !reorderMode"
+                  >
+                    <template #icon><ArrowUpDown class="h-4 w-4" /></template>
+                    <span class="whitespace-nowrap">{{ reorderMode ? t('admin.monitors.doneReordering') : t('admin.monitors.reorder') }}</span>
+                  </NButton>
+                  <NButton
                     v-if="!isMdUp"
                     secondary
                     :loading="runningAllChecks"
@@ -1023,6 +1331,13 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                 <NInput v-model:value="searchQuery" clearable class="mt-3" :placeholder="t('admin.searchMonitors')">
                   <template #prefix><Search class="h-4 w-4 text-slate-400" /></template>
                 </NInput>
+
+                <p
+                  v-if="reorderMode && !canReorder"
+                  class="mt-2 text-[11px] text-amber-600 dark:text-amber-400"
+                >
+                  {{ t('admin.monitors.clearFiltersToReorder') }}
+                </p>
               </NCard>
 
               <NCard size="small" :bordered="true" content-style="padding: 0">
@@ -1034,26 +1349,92 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                   <NEmpty v-else-if="filteredMonitors.length === 0" :description="monitors.length === 0 ? t('admin.monitors.emptyTitle') : t('admin.monitors.noMatch')" class="py-8" />
 
                   <div
-                    v-for="group in groupedMonitors"
+                    v-for="(group, groupIdx) in groupedMonitors"
                     v-else
                     :key="group.key"
                     class="border-b border-slate-200/70 last:border-b-0 dark:border-white/10"
                   >
-                    <button
-                      type="button"
-                      class="sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3.5 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
+                    <div
+                      role="button"
+                      tabindex="0"
+                      :draggable="canReorder"
+                      data-testid="monitor-group-header"
+                      :data-group-key="group.groupKey"
+                      class="group/hdr sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
+                      :class="[
+                        dragOverGroupKey === group.groupKey ? 'ring-2 ring-inset ring-emerald-500/60' : '',
+                        draggingGroupKey === group.groupKey ? 'opacity-60' : '',
+                      ]"
                       @click="toggleGroup(group.key)"
+                      @keydown.enter.self="toggleGroup(group.key)"
+                      @keydown.space.self.prevent="toggleGroup(group.key)"
+                      @dragstart="onGroupDragStart($event, group.groupKey)"
+                      @dragover="onGroupDragOver($event, group)"
+                      @dragleave="onGroupDragLeave(group.groupKey)"
+                      @drop="onGroupDrop($event, group)"
+                      @dragend="clearDragState"
                     >
                       <div class="flex min-w-0 items-center gap-1.5">
+                        <GripVertical
+                          v-if="canReorder && reorderMode"
+                          class="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-400"
+                          :aria-label="t('admin.monitors.dragToReorder')"
+                        />
                         <ChevronDown
                           class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
                           :class="{ '-rotate-90': !isGroupExpanded(group.key) }"
+                        />
+                        <Pin
+                          v-if="group.pinned"
+                          class="h-3 w-3 shrink-0 text-amber-500"
+                          :aria-label="t('admin.monitors.pinned')"
                         />
                         <span class="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
                           {{ group.label }}
                         </span>
                       </div>
-                      <div class="flex shrink-0 items-center gap-1.5">
+
+                      <div class="flex shrink-0 items-center gap-1">
+                        <div
+                          class="flex items-center gap-0.5 transition-opacity"
+                          :class="reorderMode ? 'opacity-100' : 'opacity-0 group-hover/hdr:opacity-100 group-focus-within/hdr:opacity-100'"
+                        >
+                          <button
+                            type="button"
+                            data-testid="group-pin-btn"
+                            class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded transition hover:bg-slate-200/80 dark:hover:bg-white/15"
+                            :class="group.pinned ? 'text-amber-500' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'"
+                            :title="group.pinned ? t('admin.monitors.unpinGroup') : t('admin.monitors.pinGroup')"
+                            :aria-label="group.pinned ? t('admin.monitors.unpinGroup') : t('admin.monitors.pinGroup')"
+                            @click.stop="togglePinGroup(group.groupKey, group.label)"
+                          >
+                            <PinOff v-if="group.pinned" class="h-3 w-3" />
+                            <Pin v-else class="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="group-up-btn"
+                            class="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition enabled:cursor-pointer enabled:hover:bg-slate-200/80 enabled:hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 dark:enabled:hover:bg-white/15 dark:enabled:hover:text-slate-200"
+                            :disabled="!canReorder || groupIdx === 0 || groupedMonitors[groupIdx - 1].pinned !== group.pinned"
+                            :title="t('admin.monitors.moveGroupUp')"
+                            :aria-label="t('admin.monitors.moveGroupUp')"
+                            @click.stop="moveGroup(group.groupKey, -1)"
+                          >
+                            <ArrowUp class="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="group-down-btn"
+                            class="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition enabled:cursor-pointer enabled:hover:bg-slate-200/80 enabled:hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 dark:enabled:hover:bg-white/15 dark:enabled:hover:text-slate-200"
+                            :disabled="!canReorder || groupIdx === groupedMonitors.length - 1 || groupedMonitors[groupIdx + 1].pinned !== group.pinned"
+                            :title="t('admin.monitors.moveGroupDown')"
+                            :aria-label="t('admin.monitors.moveGroupDown')"
+                            @click.stop="moveGroup(group.groupKey, 1)"
+                          >
+                            <ArrowDown class="h-3 w-3" />
+                          </button>
+                        </div>
+
                         <span
                           v-if="group.downCount > 0"
                           class="tabular-nums text-[11px] font-semibold text-red-600 dark:text-red-400"
@@ -1064,31 +1445,97 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                           {{ group.items.length }}
                         </span>
                       </div>
-                    </button>
+                    </div>
 
                     <div
                       v-show="isGroupExpanded(group.key)"
                       class="divide-y divide-slate-200/70 border-t border-slate-200/70 dark:divide-white/10 dark:border-white/10"
                     >
-                      <button
-                        v-for="mon in group.items"
+                      <div
+                        v-for="(mon, monIdx) in group.items"
                         :key="mon.id"
-                        type="button"
-                        class="flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition"
-                        :class="selectedMonitorId === mon.id ? 'bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'"
+                        role="button"
+                        tabindex="0"
+                        :draggable="canReorder"
+                        data-testid="monitor-list-item"
+                        :data-monitor-id="mon.id"
+                        class="group/mon flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition"
+                        :class="[
+                          selectedMonitorId === mon.id ? 'bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]',
+                          dragOverMonitorId === mon.id ? 'ring-2 ring-inset ring-emerald-500/60' : '',
+                          draggingMonitorId === mon.id ? 'opacity-60' : '',
+                        ]"
                         @click="selectedMonitorId = mon.id"
+                        @keydown.enter.self="selectedMonitorId = mon.id"
+                        @keydown.space.self.prevent="selectedMonitorId = mon.id"
+                        @dragstart.stop="onMonitorDragStart($event, mon)"
+                        @dragover.stop="onMonitorDragOver($event, mon)"
+                        @dragleave.stop="onMonitorDragLeave(mon.id)"
+                        @drop.stop="onMonitorDrop($event, mon)"
+                        @dragend.stop="clearDragState"
                       >
                         <div class="flex items-center justify-between gap-2">
                           <div class="flex min-w-0 items-center gap-2">
+                            <GripVertical
+                              v-if="canReorder && reorderMode"
+                              class="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-400"
+                              :aria-label="t('admin.monitors.dragToReorder')"
+                            />
                             <span
                               class="tabular-nums inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white"
                               :style="{ backgroundColor: listBadgeColor(mon) }"
                             >
                               {{ listBadgeLabel(mon) }}
                             </span>
+                            <Pin
+                              v-if="mon.pinned"
+                              class="h-3 w-3 shrink-0 text-amber-500"
+                              :aria-label="t('admin.monitors.pinned')"
+                            />
                             <span class="truncate text-sm font-semibold">{{ mon.name }}</span>
                           </div>
-                          <NTag size="tiny" :bordered="false" class="shrink-0 font-mono uppercase">{{ mon.type }}</NTag>
+                          <div class="flex shrink-0 items-center gap-1">
+                            <div
+                              class="flex items-center gap-0.5 transition-opacity"
+                              :class="reorderMode ? 'opacity-100' : 'opacity-0 group-hover/mon:opacity-100 group-focus-within/mon:opacity-100'"
+                            >
+                              <button
+                                type="button"
+                                data-testid="monitor-pin-btn"
+                                class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded transition hover:bg-slate-200/80 dark:hover:bg-white/15"
+                                :class="mon.pinned ? 'text-amber-500' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'"
+                                :title="mon.pinned ? t('admin.monitors.unpin') : t('admin.monitors.pin')"
+                                :aria-label="mon.pinned ? t('admin.monitors.unpin') : t('admin.monitors.pin')"
+                                @click.stop="togglePinMonitor(mon)"
+                              >
+                                <PinOff v-if="mon.pinned" class="h-3 w-3" />
+                                <Pin v-else class="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="monitor-up-btn"
+                                class="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition enabled:cursor-pointer enabled:hover:bg-slate-200/80 enabled:hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 dark:enabled:hover:bg-white/15 dark:enabled:hover:text-slate-200"
+                                :disabled="!canReorder || monIdx === 0 || Boolean(group.items[monIdx - 1].pinned) !== Boolean(mon.pinned)"
+                                :title="t('admin.monitors.moveUp')"
+                                :aria-label="t('admin.monitors.moveUp')"
+                                @click.stop="moveMonitor(mon, -1)"
+                              >
+                                <ArrowUp class="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="monitor-down-btn"
+                                class="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition enabled:cursor-pointer enabled:hover:bg-slate-200/80 enabled:hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 dark:enabled:hover:bg-white/15 dark:enabled:hover:text-slate-200"
+                                :disabled="!canReorder || monIdx === group.items.length - 1 || Boolean(group.items[monIdx + 1].pinned) !== Boolean(mon.pinned)"
+                                :title="t('admin.monitors.moveDown')"
+                                :aria-label="t('admin.monitors.moveDown')"
+                                @click.stop="moveMonitor(mon, 1)"
+                              >
+                                <ArrowDown class="h-3 w-3" />
+                              </button>
+                            </div>
+                            <NTag size="tiny" :bordered="false" class="shrink-0 font-mono uppercase">{{ mon.type }}</NTag>
+                          </div>
                         </div>
                         <div class="flex items-center gap-2.5">
                           <div class="min-w-0 flex-1">
@@ -1098,7 +1545,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                             {{ mon.latestPing ? `${mon.latestPing}ms` : '—' }}
                           </span>
                         </div>
-                      </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1149,6 +1596,13 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                           <Play v-else class="h-3.5 w-3.5" />
                         </template>
                         {{ selectedDetail.monitor.active ? t('admin.pause') : t('admin.resume') }}
+                      </NButton>
+                      <NButton size="small" secondary data-testid="detail-pin-btn" @click="togglePinMonitor(selectedDetail.monitor)">
+                        <template #icon>
+                          <PinOff v-if="selectedDetail.monitor.pinned" class="h-3.5 w-3.5" />
+                          <Pin v-else class="h-3.5 w-3.5" />
+                        </template>
+                        {{ selectedDetail.monitor.pinned ? t('admin.monitors.unpin') : t('admin.monitors.pin') }}
                       </NButton>
                       <NButton size="small" secondary @click="openEditMonitor(selectedDetail.monitor)">
                         <template #icon><Pencil class="h-3.5 w-3.5" /></template>

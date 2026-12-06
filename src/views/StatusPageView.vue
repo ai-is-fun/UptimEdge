@@ -12,6 +12,7 @@ import {
   Activity,
 } from '@lucide/vue'
 import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
+import { normalizeGroupKey, orderGroupKeys } from '@shared/sorting'
 import { formatDateTime } from '@/utils/time'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
@@ -224,16 +225,24 @@ const displayGroups = computed(() => {
   }
 
   // Auto-group by monitor.groupName if any monitor has groupName
-  const hasGroupNames = mons.some((m) => m.groupName.trim().length > 0)
+  const hasGroupNames = mons.some((m) => normalizeGroupKey(m.groupName).length > 0)
   if (hasGroupNames) {
     const map = new Map<string, PublicMonitorInfo[]>()
     for (const m of mons) {
-      const key = m.groupName.trim() || t('status.defaultGroupServices')
+      const key = normalizeGroupKey(m.groupName)
       const arr = map.get(key) ?? []
       arr.push(m)
       map.set(key, arr)
     }
-    const groups = Array.from(map.entries()).map(([name, items]) => ({ name, items }))
+    const orderedKeys = orderGroupKeys(
+      Array.from(map.keys()),
+      payload.value?.groupOrder,
+      payload.value?.pinnedGroups
+    )
+    const groups = orderedKeys.map((key) => ({
+      name: key || t('status.defaultGroupServices'),
+      items: map.get(key) ?? [],
+    }))
     if (expandedGroups.value.length === 0) {
       initExpandedGroups(groups.map((g) => g.name))
     }

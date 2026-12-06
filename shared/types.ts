@@ -44,6 +44,7 @@ export type MonitorRecord = {
   active: boolean
   groupName: string
   sortOrder: number
+  pinned: boolean
   intervalSec: number
   timeoutMs: number
   maxRetries: number
@@ -64,6 +65,7 @@ export type PublicMonitorInfo = {
   name: string
   type: MonitorType
   groupName: string
+  pinned?: boolean
   intervalSec: number
   currentStatus: MonitorStatusCode
   lastCheckedAt: number
@@ -186,12 +188,16 @@ export type GlobalSettings = {
   timezone: string
   heartbeatRetentionDays: number
   defaultStatusPageSlug: string
+  groupOrder: string[]
+  pinnedGroups: string[]
 }
 
 export type PublicStatusPageResponse = {
   page: Omit<StatusPageRecord, 'password'> & { hasPassword: boolean }
   monitors: PublicMonitorInfo[]
   maintenances: MaintenanceRecord[]
+  groupOrder?: string[]
+  pinnedGroups?: string[]
   summary: {
     total: number
     up: number

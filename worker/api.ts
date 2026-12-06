@@ -43,8 +43,10 @@ import {
   listMonitors,
   listNotificationChannels,
   listStatusPages,
+  reorderMonitors,
   saveGlobalSettings,
   toggleMonitorActive,
+  toggleMonitorPinned,
   upsertMaintenance,
   upsertMonitor,
   upsertNotificationChannel,
@@ -203,9 +205,10 @@ async function handlePublicStatusPage(
     )
   }
 
-  const [allMonitors, maintenances] = await Promise.all([
+  const [allMonitors, maintenances, settings] = await Promise.all([
     listMonitors(db),
     listMaintenances(db, page.slug),
+    getGlobalSettings(db),
   ])
 
   // Determine which monitors belong to this status page
@@ -244,6 +247,8 @@ async function handlePublicStatusPage(
     page: { ...safePage, hasPassword: Boolean(effectivePassword) },
     monitors: publicMonitors,
     maintenances,
+    groupOrder: settings.groupOrder,
+    pinnedGroups: settings.pinnedGroups,
     summary: {
       total: publicMonitors.length,
       up,
@@ -500,6 +505,7 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
       active: true,
       groupName: '',
       sortOrder: 0,
+      pinned: false,
       intervalSec: clampIntervalSec(body.intervalSec),
       timeoutMs: body.timeoutMs || 10000,
       maxRetries: 0,
@@ -534,6 +540,33 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
     }
     const created = await upsertMonitor(db, { ...body, intervalSec: validatedIntervalSec })
     return json({ ok: true, monitor: created }, { status: 201 })
+  }
+
+  // Batch reorder monitors
+  if (path === '/api/admin/monitors/reorder' && request.method === 'POST') {
+    const body = await readJson<{
+      items?: Array<{ id?: unknown; sortOrder?: unknown; pinned?: unknown }>
+    }>(request)
+    if (!body || !Array.isArray(body.items) || body.items.length === 0) {
+      return json({ error: 'items array is required' }, { status: 400 })
+    }
+    const normalized: Array<{ id: string; sortOrder: number; pinned?: boolean }> = []
+    for (const it of body.items) {
+      if (typeof it?.id !== 'string' || !it.id.trim()) {
+        return json({ error: 'Each reorder item must include a valid monitor id' }, { status: 400 })
+      }
+      const orderNum = Number(it.sortOrder)
+      if (!Number.isFinite(orderNum)) {
+        return json({ error: 'Each reorder item must include a numeric sortOrder' }, { status: 400 })
+      }
+      normalized.push({
+        id: it.id.trim(),
+        sortOrder: orderNum,
+        ...(it.pinned !== undefined ? { pinned: Boolean(it.pinned) } : {}),
+      })
+    }
+    await reorderMonitors(db, normalized)
+    return json({ ok: true })
   }
 
   // Monitor-specific routes: /api/admin/monitors/:id[/action]
@@ -579,6 +612,15 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
       return json({ ok: true, monitor: updated })
     }
 
+    if (action === 'pin' && request.method === 'POST') {
+      const body = await readJson<{ pinned?: boolean }>(request)
+      const current = await getMonitorById(db, id)
+      if (!current) return json({ error: 'Monitor not found' }, { status: 404 })
+      const nextPinned = body?.pinned !== undefined ? Boolean(body.pinned) : !current.pinned
+      const updated = await toggleMonitorPinned(db, id, nextPinned)
+      return json({ ok: true, monitor: updated })
+    }
+
     if (action === 'check' && request.method === 'POST') {
       const summary = await runDueChecks(env, { monitorIds: [id], forceAll: true })
       return json({ ok: true, summary })
@@ -593,6 +635,7 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
         active: false,
         groupName: existing.groupName,
         sortOrder: existing.sortOrder + 1,
+        pinned: false,
         intervalSec: existing.intervalSec,
         timeoutMs: existing.timeoutMs,
         maxRetries: existing.maxRetries,
@@ -732,6 +775,28 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
       await deleteMaintenance(db, id)
       return json({ ok: true })
     }
+  }
+
+  // Group ordering & pinning
+  if (path === '/api/admin/groups/order' && request.method === 'PUT') {
+    const body = await readJson<{ groupOrder?: unknown; pinnedGroups?: unknown }>(request)
+    if (
+      !body ||
+      !Array.isArray(body.groupOrder) ||
+      !body.groupOrder.every((x) => typeof x === 'string') ||
+      !Array.isArray(body.pinnedGroups) ||
+      !body.pinnedGroups.every((x) => typeof x === 'string')
+    ) {
+      return json(
+        { error: 'groupOrder and pinnedGroups must be string arrays' },
+        { status: 400 }
+      )
+    }
+    const saved = await saveGlobalSettings(db, {
+      groupOrder: body.groupOrder,
+      pinnedGroups: body.pinnedGroups,
+    })
+    return json({ ok: true, groupOrder: saved.groupOrder, pinnedGroups: saved.pinnedGroups })
   }
 
   // Settings & Backup

@@ -40,6 +40,20 @@ export function utcDayString(unixSec: number): string {
 // Global Settings
 // ---------------------------------------------------------------------------
 
+function normalizeStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const val = item.trim()
+    if (seen.has(val)) continue
+    seen.add(val)
+    out.push(val)
+  }
+  return out
+}
+
 export async function getGlobalSettings(db: D1Database): Promise<GlobalSettings> {
   const { results } = await db.prepare('SELECT key, value FROM settings').all<{
     key: string
@@ -51,6 +65,8 @@ export async function getGlobalSettings(db: D1Database): Promise<GlobalSettings>
     timezone: map.get('timezone') || 'UTC',
     heartbeatRetentionDays: Number.isFinite(retention) && retention >= 1 ? retention : 14,
     defaultStatusPageSlug: map.get('defaultStatusPageSlug') || 'default',
+    groupOrder: normalizeStringList(safeJsonParse<unknown>(map.get('groupOrder'), [])),
+    pinnedGroups: normalizeStringList(safeJsonParse<unknown>(map.get('pinnedGroups'), [])),
   }
 }
 
@@ -66,6 +82,14 @@ export async function saveGlobalSettings(
         ? Math.max(1, Math.min(90, Math.round(Number(settings.heartbeatRetentionDays) || 14)))
         : current.heartbeatRetentionDays,
     defaultStatusPageSlug: settings.defaultStatusPageSlug?.trim() || current.defaultStatusPageSlug,
+    groupOrder:
+      settings.groupOrder !== undefined
+        ? normalizeStringList(settings.groupOrder)
+        : current.groupOrder,
+    pinnedGroups:
+      settings.pinnedGroups !== undefined
+        ? normalizeStringList(settings.pinnedGroups)
+        : current.pinnedGroups,
   }
 
   await db.batch([
@@ -78,6 +102,12 @@ export async function saveGlobalSettings(
     db
       .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .bind('defaultStatusPageSlug', merged.defaultStatusPageSlug),
+    db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .bind('groupOrder', JSON.stringify(merged.groupOrder)),
+    db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .bind('pinnedGroups', JSON.stringify(merged.pinnedGroups)),
   ])
 
   return merged
@@ -94,6 +124,7 @@ type MonitorRow = {
   active: number
   group_name: string
   sort_order: number
+  pinned?: number
   interval_sec: number
   timeout_ms: number
   max_retries: number
@@ -116,6 +147,7 @@ function mapMonitorRow(row: MonitorRow, channelIds: string[]): MonitorRecord {
     active: row.active === 1,
     groupName: row.group_name || '',
     sortOrder: row.sort_order ?? 0,
+    pinned: row.pinned === 1,
     intervalSec: row.interval_sec || DEFAULT_INTERVAL_SEC,
     timeoutMs: row.timeout_ms || 10000,
     maxRetries: row.max_retries ?? 1,
@@ -135,7 +167,7 @@ function mapMonitorRow(row: MonitorRow, channelIds: string[]): MonitorRecord {
 export async function listMonitors(db: D1Database): Promise<MonitorRecord[]> {
   const [monRes, linkRes] = await Promise.all([
     db
-      .prepare('SELECT * FROM monitors ORDER BY sort_order ASC, created_at ASC')
+      .prepare('SELECT * FROM monitors ORDER BY pinned DESC, sort_order ASC, created_at ASC')
       .all<MonitorRow>(),
     db
       .prepare('SELECT monitor_id, channel_id FROM monitor_notifications')
@@ -191,6 +223,7 @@ export type UpsertMonitorInput = {
   active?: boolean
   groupName?: string
   sortOrder?: number
+  pinned?: boolean
   intervalSec?: number
   timeoutMs?: number
   maxRetries?: number
@@ -232,7 +265,21 @@ export async function upsertMonitor(
   const maxRetries = Math.max(0, Math.min(10, Math.round(Number(input.maxRetries ?? 1))))
   const active = input.active !== false ? 1 : 0
   const groupName = input.groupName?.trim() ?? existing?.groupName ?? ''
-  const sortOrder = input.sortOrder ?? existing?.sortOrder ?? 0
+  const pinned =
+    input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing?.pinned ? 1 : 0
+
+  let sortOrder: number
+  if (input.sortOrder !== undefined) {
+    sortOrder = input.sortOrder
+  } else if (existing) {
+    sortOrder = existing.sortOrder
+  } else {
+    const maxRow = await db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM monitors')
+      .first<{ next_order: number }>()
+    sortOrder = maxRow?.next_order ?? 0
+  }
+
   const target = (input.target ?? '').trim()
   const configJson = JSON.stringify(input.config ?? {})
 
@@ -255,7 +302,7 @@ export async function upsertMonitor(
       db
         .prepare(
           `UPDATE monitors SET
-            name = ?, type = ?, active = ?, group_name = ?, sort_order = ?,
+            name = ?, type = ?, active = ?, group_name = ?, sort_order = ?, pinned = ?,
             interval_sec = ?, timeout_ms = ?, max_retries = ?, target = ?,
             push_token = ?, config_json = ?, updated_at = ?
            WHERE id = ?`
@@ -266,6 +313,7 @@ export async function upsertMonitor(
           active,
           groupName,
           sortOrder,
+          pinned,
           intervalSec,
           timeoutMs,
           maxRetries,
@@ -281,10 +329,10 @@ export async function upsertMonitor(
       db
         .prepare(
           `INSERT INTO monitors
-            (id, name, type, active, group_name, sort_order, interval_sec, timeout_ms, max_retries,
+            (id, name, type, active, group_name, sort_order, pinned, interval_sec, timeout_ms, max_retries,
              retry_count, current_status, last_checked_at, last_status_change_at, target, push_token,
              config_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, ?, ?, ?, ?, ?)`
         )
         .bind(
           id,
@@ -293,6 +341,7 @@ export async function upsertMonitor(
           active,
           groupName,
           sortOrder,
+          pinned,
           intervalSec,
           timeoutMs,
           maxRetries,
@@ -338,6 +387,66 @@ export async function toggleMonitorActive(
     .prepare('UPDATE monitors SET active = ?, updated_at = ? WHERE id = ?')
     .bind(active ? 1 : 0, now, id)
     .run()
+  return getMonitorById(db, id)
+}
+
+export async function reorderMonitors(
+  db: D1Database,
+  items: Array<{ id: string; sortOrder: number; pinned?: boolean }>
+): Promise<void> {
+  if (items.length === 0) return
+  const now = Math.floor(Date.now() / 1000)
+  const statements = items.map((item) =>
+    item.pinned !== undefined
+      ? db
+          .prepare('UPDATE monitors SET sort_order = ?, pinned = ?, updated_at = ? WHERE id = ?')
+          .bind(Math.round(item.sortOrder), item.pinned ? 1 : 0, now, item.id)
+      : db
+          .prepare('UPDATE monitors SET sort_order = ?, updated_at = ? WHERE id = ?')
+          .bind(Math.round(item.sortOrder), now, item.id)
+  )
+  await db.batch(statements)
+}
+
+export async function toggleMonitorPinned(
+  db: D1Database,
+  id: string,
+  pinned: boolean
+): Promise<MonitorRecord | null> {
+  const current = await getMonitorById(db, id)
+  if (!current) return null
+
+  const { results } = await db
+    .prepare(
+      'SELECT id, pinned FROM monitors WHERE group_name = ? ORDER BY pinned DESC, sort_order ASC, created_at ASC'
+    )
+    .bind(current.groupName)
+    .all<{ id: string; pinned: number }>()
+
+  const otherPinned = results.filter((r) => r.id !== id && r.pinned === 1)
+  const otherUnpinned = results.filter((r) => r.id !== id && r.pinned !== 1)
+
+  const ordered: Array<{ id: string; pinned: number }> = pinned
+    ? [
+        { id, pinned: 1 },
+        ...otherPinned.map((r) => ({ id: r.id, pinned: 1 })),
+        ...otherUnpinned.map((r) => ({ id: r.id, pinned: 0 })),
+      ]
+    : [
+        ...otherPinned.map((r) => ({ id: r.id, pinned: 1 })),
+        { id, pinned: 0 },
+        ...otherUnpinned.map((r) => ({ id: r.id, pinned: 0 })),
+      ]
+
+  const now = Math.floor(Date.now() / 1000)
+  await db.batch(
+    ordered.map((item, idx) =>
+      db
+        .prepare('UPDATE monitors SET pinned = ?, sort_order = ?, updated_at = ? WHERE id = ?')
+        .bind(item.pinned, idx, now, item.id)
+    )
+  )
+
   return getMonitorById(db, id)
 }
 
@@ -641,6 +750,7 @@ export async function getMonitorOverviewBundle(
       name: mon.name,
       type: mon.type,
       groupName: mon.groupName,
+      pinned: mon.pinned,
       intervalSec: mon.intervalSec,
       currentStatus: mon.currentStatus,
       lastCheckedAt: mon.lastCheckedAt,
