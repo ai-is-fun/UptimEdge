@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarCheck2, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { CalendarCheck2, ChevronLeft, ChevronRight } from '@lucide/vue'
 import type { PublicStatusPageResponse } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'

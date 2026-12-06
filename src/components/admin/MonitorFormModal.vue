@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2, Play, CheckCircle2, AlertCircle, Copy } from 'lucide-vue-next'
+import { Plus, Trash2, Play, CheckCircle2, AlertCircle, Copy } from '@lucide/vue'
 import type {
   CheckExecutionResult,
   MonitorConfigExtra,

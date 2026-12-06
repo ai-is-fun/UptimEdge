@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Sun, Moon, Monitor, Globe, RefreshCw, LayoutDashboard } from 'lucide-vue-next'
+import { Sun, Moon, Monitor, Globe, RefreshCw, LayoutDashboard } from '@lucide/vue'
 import type { StatusPageLink } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import { SUPPORTED_LOCALES, setLocale } from '@/i18n'

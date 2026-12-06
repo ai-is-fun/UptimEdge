@@ -11,7 +11,7 @@ import {
   ChevronUp,
   Activity,
   LayoutDashboard,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'

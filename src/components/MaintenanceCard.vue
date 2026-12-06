@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, CalendarClock } from 'lucide-vue-next'
+import { AlertTriangle, CalendarClock } from '@lucide/vue'
 import type { MaintenanceRecord } from '@shared/types'
 import { formatDateTime } from '@/utils/time'
 

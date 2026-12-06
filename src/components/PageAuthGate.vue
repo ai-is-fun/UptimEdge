@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock, ArrowRight } from 'lucide-vue-next'
+import { Lock, ArrowRight } from '@lucide/vue'
 
 const props = defineProps<{
   slug: string

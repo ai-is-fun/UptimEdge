@@ -30,7 +30,7 @@ import {
   Pencil,
   CopyPlus,
   RotateCcw,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { getUptimeColor } from '@shared/color'
 import {
   STATUS,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ExternalLink, Info, BarChart3, ChevronDown } from 'lucide-vue-next'
+import { ExternalLink, Info, BarChart3, ChevronDown } from '@lucide/vue'
 import { getUptimeColor } from '@shared/color'
 import type { PublicMonitorInfo } from '@shared/types'
 import { codeToCountry } from '@/utils/iata'
