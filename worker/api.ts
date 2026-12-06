@@ -401,7 +401,7 @@ async function handleAdminRoutes(request: Request, url: URL, env: Env): Promise<
   if (path === '/api/admin/login' && request.method === 'POST') {
     if (!isAdminConfigured(env)) {
       return json(
-        { error: 'ADMIN_PASSWORD secret is not configured in Cloudflare Workers.' },
+        { error: 'Admin console is not configured.' },
         { status: 503 }
       )
     }

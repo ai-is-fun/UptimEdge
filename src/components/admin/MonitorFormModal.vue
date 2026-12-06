@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2, Play, CheckCircle2, AlertCircle, Copy } from '@lucide/vue'
+import { Plus, Trash2, Play, CheckCircle2, AlertCircle, Copy, ChevronDown } from '@lucide/vue'
 import {
   NAlert,
+  NAutoComplete,
   NButton,
   NCheckbox,
   NDrawer,
@@ -33,6 +34,7 @@ const props = defineProps<{
   monitor: MonitorRecord | null
   channels: NotificationChannel[]
   secretKeys: string[]
+  groups?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -70,6 +72,28 @@ const name = ref('')
 const type = ref<MonitorType>('http')
 const active = ref(true)
 const groupName = ref('')
+const groupFocused = ref(false)
+const groupDropdownDismissed = ref(false)
+const groupOptions = computed(() => {
+  const all = props.groups ?? []
+  const q = groupName.value.trim().toLowerCase()
+  if (!q || all.some((g) => g.toLowerCase() === q)) {
+    return all.map((g) => ({ label: g, value: g }))
+  }
+  return all.filter((g) => g.toLowerCase().includes(q)).map((g) => ({ label: g, value: g }))
+})
+function onGroupKeydown(e: KeyboardEvent) {
+  if (
+    e.key === 'Escape' &&
+    groupFocused.value &&
+    !groupDropdownDismissed.value &&
+    document.querySelector('.group-ac-menu')
+  ) {
+    e.stopPropagation()
+    e.preventDefault()
+    groupDropdownDismissed.value = true
+  }
+}
 const intervalSec = ref(DEFAULT_INTERVAL_SEC)
 const timeoutMs = ref(10000)
 const maxRetries = ref(1)
@@ -348,7 +372,25 @@ async function copyPushUrl() {
                   <NInput v-model:value="name" :placeholder="t('admin.monitorForm.friendlyNamePlaceholder')" />
                 </NFormItem>
                 <NFormItem :label="t('admin.monitorForm.group')">
-                  <NInput v-model:value="groupName" :placeholder="t('admin.monitorForm.groupPlaceholder')" />
+                  <div class="w-full" @keydown="onGroupKeydown" @mousedown="groupDropdownDismissed = false">
+                    <NAutoComplete
+                      :value="groupName"
+                      :options="groupOptions"
+                      :get-show="() => !groupDropdownDismissed && groupOptions.length > 0"
+                      :menu-props="{ class: 'group-ac-menu' }"
+                      blur-after-select
+                      clearable
+                      :placeholder="t('admin.monitorForm.groupPlaceholder')"
+                      data-testid="group-autocomplete"
+                      @update:value="(v: string | null) => { groupDropdownDismissed = false; groupName = v ?? '' }"
+                      @focus="groupFocused = true; groupDropdownDismissed = false"
+                      @blur="groupFocused = false; groupDropdownDismissed = false"
+                    >
+                      <template #suffix>
+                        <ChevronDown class="pointer-events-none h-3.5 w-3.5 text-slate-400" />
+                      </template>
+                    </NAutoComplete>
+                  </div>
                 </NFormItem>
               </div>
 

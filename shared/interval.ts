@@ -92,3 +92,82 @@ export function composeInterval(value: number, unit: IntervalUnit): number {
   }
   return Math.round(value * UNIT_MULTIPLIERS[unit])
 }
+
+export type IntervalParseErrorCode = 'empty' | 'format' | 'min' | 'max'
+
+export type IntervalParseResult =
+  | { ok: true; value: number }
+  | { ok: false; code: IntervalParseErrorCode; error: string }
+
+const UNIT_GROUP_PATTERN =
+  'days?|d|天|日|hours?|hrs?|h|小时|时|minutes?|mins?|m|分钟|分|seconds?|secs?|s|秒钟|秒'
+const FULL_INTERVAL_RE = new RegExp(
+  `^(?:\\s*\\d+(?:\\.\\d+)?\\s*(?:${UNIT_GROUP_PATTERN}))+\\s*$`,
+  'i'
+)
+const TOKEN_INTERVAL_RE = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT_GROUP_PATTERN})`, 'gi')
+
+function unitMultiplier(unitToken: string): number | null {
+  const u = unitToken.toLowerCase()
+  if (u === 'd' || u === 'day' || u === 'days' || u === '天' || u === '日') return 86400
+  if (u === 'h' || u === 'hr' || u === 'hrs' || u === 'hour' || u === 'hours' || u === '小时' || u === '时') {
+    return 3600
+  }
+  if (u === 'm' || u === 'min' || u === 'mins' || u === 'minute' || u === 'minutes' || u === '分钟' || u === '分') {
+    return 60
+  }
+  if (u === 's' || u === 'sec' || u === 'secs' || u === 'second' || u === 'seconds' || u === '秒钟' || u === '秒') {
+    return 1
+  }
+  return null
+}
+
+export function parseIntervalInput(raw: string): IntervalParseResult {
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    return { ok: false, code: 'empty', error: 'Interval cannot be empty' }
+  }
+
+  let totalSeconds: number
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed)
+    if (!Number.isFinite(num)) {
+      return { ok: false, code: 'max', error: `Interval cannot exceed ${MAX_INTERVAL_SEC} seconds` }
+    }
+    totalSeconds = Math.round(num * 60)
+  } else {
+    if (!FULL_INTERVAL_RE.test(trimmed)) {
+      return { ok: false, code: 'format', error: 'Invalid interval format' }
+    }
+    let sum = 0
+    for (const match of trimmed.matchAll(TOKEN_INTERVAL_RE)) {
+      const value = Number(match[1])
+      const mult = unitMultiplier(match[2])
+      if (!Number.isFinite(value) || mult === null) {
+        return { ok: false, code: 'format', error: 'Invalid interval format' }
+      }
+      sum += value * mult
+    }
+    if (!Number.isFinite(sum)) {
+      return { ok: false, code: 'max', error: `Interval cannot exceed ${MAX_INTERVAL_SEC} seconds` }
+    }
+    totalSeconds = Math.round(sum)
+  }
+
+  if (totalSeconds < MIN_INTERVAL_SEC) {
+    return {
+      ok: false,
+      code: 'min',
+      error: `Interval must be at least ${MIN_INTERVAL_SEC} seconds`,
+    }
+  }
+  if (totalSeconds > MAX_INTERVAL_SEC) {
+    return {
+      ok: false,
+      code: 'max',
+      error: `Interval cannot exceed ${MAX_INTERVAL_SEC} seconds`,
+    }
+  }
+  return { ok: true, value: totalSeconds }
+}
+

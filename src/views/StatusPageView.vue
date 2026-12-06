@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronUp,
   Activity,
-  LayoutDashboard,
 } from '@lucide/vue'
 import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
 import { formatDateTime } from '@/utils/time'
@@ -343,10 +342,6 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
               <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 {{ t('status.noMonitorsDesc') }}
               </p>
-              <RouterLink to="/admin" class="btn-primary mt-6">
-                <LayoutDashboard class="h-4 w-4" />
-                <span>{{ t('status.openAdmin') }}</span>
-              </RouterLink>
             </div>
           </div>
         </template>

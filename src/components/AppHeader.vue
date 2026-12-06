@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Sun, Moon, Monitor, RefreshCw, LayoutDashboard, Menu, X } from '@lucide/vue'
+import { Sun, Moon, Monitor, RefreshCw, Menu, X } from '@lucide/vue'
 import type { StatusPageLink } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
@@ -142,21 +142,6 @@ const themeTitle = computed(() =>
             <Monitor v-else class="h-4 w-4" />
           </button>
 
-          <RouterLink
-            to="/admin"
-            class="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition md:inline-flex"
-            :class="
-              route.path === '/admin'
-                ? 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-400'
-                : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-            "
-            :aria-label="t('nav.admin')"
-            :title="t('nav.admin')"
-          >
-            <LayoutDashboard class="h-4 w-4" />
-            <span>{{ t('nav.admin') }}</span>
-          </RouterLink>
-
           <button
             type="button"
             class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
@@ -206,20 +191,6 @@ const themeTitle = computed(() =>
         >
           {{ item.label }}
         </a>
-
-        <RouterLink
-          to="/admin"
-          class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition"
-          :class="
-            route.path === '/admin'
-              ? 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-400'
-              : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
-          "
-          @click="mobileMenuOpen = false"
-        >
-          <LayoutDashboard class="h-4 w-4" />
-          <span>{{ t('nav.admin') }}</span>
-        </RouterLink>
       </div>
     </div>
   </div>

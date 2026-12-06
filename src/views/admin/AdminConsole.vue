@@ -7,6 +7,7 @@ import {
   Bell,
   CalendarClock,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -201,7 +202,7 @@ async function handleLogin() {
     if (!resp.ok) {
       const data = (await resp.json().catch(() => ({}))) as { error?: string }
       if (resp.status === 401) loginError.value = t('auth.invalidPassword')
-      else if (resp.status === 503) loginError.value = t('admin.notConfiguredTitle')
+      else if (resp.status === 503) loginError.value = t('admin.loginNotConfigured')
       else loginError.value = data.error || t('admin.toast.operationFailed')
       return
     }
@@ -296,8 +297,12 @@ watch(selectedMonitorId, (id) => {
   if (syncingDashboard) return
   if (!id) {
     selectedDetail.value = null
-  } else if (authenticated.value) {
-    loadMonitorDetail(id)
+  } else {
+    const mon = monitors.value.find((m) => m.id === id)
+    if (mon) ensureMonitorGroupExpanded(mon)
+    if (authenticated.value) {
+      loadMonitorDetail(id)
+    }
   }
 })
 
@@ -343,6 +348,91 @@ const filteredMonitors = computed(() => {
     }
     return true
   })
+})
+
+const existingGroups = computed(() => {
+  const set = new Set<string>()
+  for (const m of monitors.value) {
+    const name = m.groupName.trim()
+    if (name) set.add(name)
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b))
+})
+
+const collapsedGroups = ref<string[]>([])
+
+function groupKeyForMonitor(mon: Pick<MonitorRecord, 'groupName'>): string {
+  const name = mon.groupName.trim()
+  return name ? `group:${name}` : '__ungrouped__'
+}
+
+function toggleGroup(key: string) {
+  if (collapsedGroups.value.includes(key)) {
+    collapsedGroups.value = collapsedGroups.value.filter((k) => k !== key)
+  } else {
+    collapsedGroups.value = [...collapsedGroups.value, key]
+  }
+}
+
+function isGroupExpanded(key: string): boolean {
+  if (searchQuery.value.trim().length > 0) return true
+  return !collapsedGroups.value.includes(key)
+}
+
+function ensureMonitorGroupExpanded(mon: Pick<MonitorRecord, 'groupName'>) {
+  const key = groupKeyForMonitor(mon)
+  if (collapsedGroups.value.includes(key)) {
+    collapsedGroups.value = collapsedGroups.value.filter((k) => k !== key)
+  }
+}
+
+const groupedMonitors = computed(() => {
+  const named = new Map<string, AdminMonitorOverviewItem[]>()
+  const ungrouped: AdminMonitorOverviewItem[] = []
+
+  for (const m of filteredMonitors.value) {
+    const name = m.groupName.trim()
+    if (!name) {
+      ungrouped.push(m)
+      continue
+    }
+    const list = named.get(name)
+    if (list) list.push(m)
+    else named.set(name, [m])
+  }
+
+  const countDown = (items: AdminMonitorOverviewItem[]) =>
+    items.filter((m) => m.active && m.currentStatus === STATUS.DOWN).length
+
+  const groups: Array<{
+    key: string
+    label: string
+    isUngrouped: boolean
+    items: AdminMonitorOverviewItem[]
+    downCount: number
+  }> = []
+
+  for (const [name, items] of named.entries()) {
+    groups.push({
+      key: `group:${name}`,
+      label: name,
+      isUngrouped: false,
+      items,
+      downCount: countDown(items),
+    })
+  }
+
+  if (ungrouped.length > 0) {
+    groups.push({
+      key: '__ungrouped__',
+      label: t('admin.monitors.ungrouped'),
+      isUngrouped: true,
+      items: ungrouped,
+      downCount: countDown(ungrouped),
+    })
+  }
+
+  return groups
 })
 
 const selectedPushUrl = computed(() => {
@@ -470,6 +560,7 @@ function openEditMonitor(mon: MonitorRecord) {
 
 async function onMonitorSaved(mon: MonitorRecord) {
   monitorModalOpen.value = false
+  ensureMonitorGroupExpanded(mon)
   selectedMonitorId.value = mon.id
   toast.success(t('admin.toast.savedMonitor', { name: mon.name }))
   await loadDashboard(true)
@@ -721,14 +812,12 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
 </script>
 
 <template>
-  <NLayout
-    style="min-height: 100vh"
-    content-style="display: flex; flex-direction: column; min-height: 100vh;"
-  >
+  <div class="relative h-screen w-full" style="height: 100dvh">
+  <NLayout position="absolute">
     <!-- Top Console Navigation -->
     <NLayoutHeader
       bordered
-      style="height: 56px; flex-shrink: 0; position: relative; z-index: 30; padding: 0"
+      style="height: 56px; position: relative; z-index: 30; padding: 0"
     >
       <div class="flex h-full w-full items-center justify-between gap-2 px-2.5 sm:px-4">
         <div class="flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -813,15 +902,16 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
     <!-- Loading Auth / Onboarding / Login -->
     <NLayoutContent
       v-if="checkingAuth || !adminConfigured || !authenticated"
-      style="flex: 1"
-      content-style="display: flex; min-height: calc(100vh - 56px);"
+      position="absolute"
+      style="top: 56px; bottom: 0"
+      content-style="display: flex; flex-direction: column; min-height: 100%;"
     >
       <div v-if="checkingAuth" class="flex flex-1 items-center justify-center">
         <NSpin size="large" />
       </div>
 
       <!-- Onboarding: ADMIN_PASSWORD not configured -->
-      <div v-else-if="!adminConfigured" class="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-12">
+      <div v-else-if="!adminConfigured" class="mx-auto my-auto w-full max-w-lg px-4 py-12">
         <NCard class="w-full" :bordered="true" content-style="padding: 1.75rem">
           <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
             <ShieldAlert class="h-6 w-6" />
@@ -844,7 +934,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
       </div>
 
       <!-- Login Screen -->
-      <div v-else class="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-12">
+      <div v-else class="mx-auto my-auto w-full max-w-md px-4 py-12">
         <NCard class="w-full" :bordered="true" content-style="padding: 1.75rem">
           <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
             <Lock class="h-5 w-5" />
@@ -872,8 +962,13 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
     </NLayoutContent>
 
     <!-- Authenticated Console Shell -->
-    <NLayout v-else :has-sider="isDesktop" style="flex: 1">
-      <NLayoutSider v-if="isDesktop" bordered :width="220">
+    <NLayout
+      v-else
+      :has-sider="isDesktop"
+      position="absolute"
+      style="top: 56px; bottom: 0"
+    >
+      <NLayoutSider v-if="isDesktop" bordered :width="220" :native-scrollbar="false">
         <div class="py-2">
           <NMenu :value="activeTab" :options="menuOptions" @update:value="onSelectTab" />
         </div>
@@ -931,42 +1026,81 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
               </NCard>
 
               <NCard size="small" :bordered="true" content-style="padding: 0">
-                <div class="max-h-[68vh] divide-y divide-slate-200/70 overflow-y-auto dark:divide-white/10">
+                <div class="max-h-[68vh] overflow-y-auto">
                   <div v-if="loadingDashboard && monitors.length === 0" class="p-6 text-center">
                     <NSpin size="small" />
                     <div class="mt-2 text-xs text-slate-400">{{ t('admin.monitors.loading') }}</div>
                   </div>
                   <NEmpty v-else-if="filteredMonitors.length === 0" :description="monitors.length === 0 ? t('admin.monitors.emptyTitle') : t('admin.monitors.noMatch')" class="py-8" />
 
-                  <button
-                    v-for="mon in filteredMonitors"
-                    :key="mon.id"
-                    type="button"
-                    class="flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition"
-                    :class="selectedMonitorId === mon.id ? 'bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'"
-                    @click="selectedMonitorId = mon.id"
+                  <div
+                    v-for="group in groupedMonitors"
+                    v-else
+                    :key="group.key"
+                    class="border-b border-slate-200/70 last:border-b-0 dark:border-white/10"
                   >
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="flex min-w-0 items-center gap-2">
-                        <span
-                          class="tabular-nums inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white"
-                          :style="{ backgroundColor: listBadgeColor(mon) }"
-                        >
-                          {{ listBadgeLabel(mon) }}
+                    <button
+                      type="button"
+                      class="sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3.5 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
+                      @click="toggleGroup(group.key)"
+                    >
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <ChevronDown
+                          class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
+                          :class="{ '-rotate-90': !isGroupExpanded(group.key) }"
+                        />
+                        <span class="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {{ group.label }}
                         </span>
-                        <span class="truncate text-sm font-semibold">{{ mon.name }}</span>
                       </div>
-                      <NTag size="tiny" :bordered="false" class="shrink-0 font-mono uppercase">{{ mon.type }}</NTag>
-                    </div>
-                    <div class="flex items-center gap-2.5">
-                      <div class="min-w-0 flex-1">
-                        <HeartbeatBar :heartbeats="mon.recentHeartbeats" :slots="24" compact />
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        <span
+                          v-if="group.downCount > 0"
+                          class="tabular-nums text-[11px] font-semibold text-red-600 dark:text-red-400"
+                        >
+                          {{ group.downCount }} {{ t('admin.monitors.statusDown') }}
+                        </span>
+                        <span class="tabular-nums rounded-full bg-slate-200/75 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                          {{ group.items.length }}
+                        </span>
                       </div>
-                      <span class="tabular-nums shrink-0 text-[11px] text-slate-400">
-                        {{ mon.latestPing ? `${mon.latestPing}ms` : '—' }}
-                      </span>
+                    </button>
+
+                    <div
+                      v-show="isGroupExpanded(group.key)"
+                      class="divide-y divide-slate-200/70 border-t border-slate-200/70 dark:divide-white/10 dark:border-white/10"
+                    >
+                      <button
+                        v-for="mon in group.items"
+                        :key="mon.id"
+                        type="button"
+                        class="flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition"
+                        :class="selectedMonitorId === mon.id ? 'bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'"
+                        @click="selectedMonitorId = mon.id"
+                      >
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="flex min-w-0 items-center gap-2">
+                            <span
+                              class="tabular-nums inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white"
+                              :style="{ backgroundColor: listBadgeColor(mon) }"
+                            >
+                              {{ listBadgeLabel(mon) }}
+                            </span>
+                            <span class="truncate text-sm font-semibold">{{ mon.name }}</span>
+                          </div>
+                          <NTag size="tiny" :bordered="false" class="shrink-0 font-mono uppercase">{{ mon.type }}</NTag>
+                        </div>
+                        <div class="flex items-center gap-2.5">
+                          <div class="min-w-0 flex-1">
+                            <HeartbeatBar :heartbeats="mon.recentHeartbeats" :slots="24" compact />
+                          </div>
+                          <span class="tabular-nums shrink-0 text-[11px] text-slate-400">
+                            {{ mon.latestPing ? `${mon.latestPing}ms` : '—' }}
+                          </span>
+                        </div>
+                      </button>
                     </div>
-                  </button>
+                  </div>
                 </div>
               </NCard>
             </div>
@@ -1326,6 +1460,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
       :monitor="editingMonitor"
       :channels="notificationChannels"
       :secret-keys="secretKeys"
+      :groups="existingGroups"
       @close="monitorModalOpen = false"
       @saved="onMonitorSaved"
     />
@@ -1355,4 +1490,5 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
       @saved="onMaintSaved"
     />
   </NLayout>
+  </div>
 </template>
