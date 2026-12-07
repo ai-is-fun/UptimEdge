@@ -1,5 +1,10 @@
 -- UptimEdge Relational SQLite Schema for Cloudflare D1
--- Note: Tables are automatically created at runtime on first request/cron.
+-- Note: Tables and versioned migrations are automatically applied at runtime on first request/cron.
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id TEXT PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
@@ -15,12 +20,14 @@ CREATE TABLE IF NOT EXISTS monitors (
   sort_order INTEGER NOT NULL DEFAULT 0,
   pinned INTEGER NOT NULL DEFAULT 0,
   interval_sec INTEGER NOT NULL DEFAULT 3600,
+  retry_interval_sec INTEGER,
   timeout_ms INTEGER NOT NULL DEFAULT 10000,
   max_retries INTEGER NOT NULL DEFAULT 1,
   retry_count INTEGER NOT NULL DEFAULT 0,
   current_status INTEGER NOT NULL DEFAULT 2,
   last_checked_at INTEGER NOT NULL DEFAULT 0,
   last_status_change_at INTEGER NOT NULL DEFAULT 0,
+  last_push_at INTEGER NOT NULL DEFAULT 0,
   target TEXT NOT NULL DEFAULT '',
   push_token TEXT UNIQUE,
   config_json TEXT NOT NULL DEFAULT '{}',
@@ -43,6 +50,7 @@ CREATE TABLE IF NOT EXISTS heartbeats (
 CREATE INDEX IF NOT EXISTS idx_heartbeats_monitor_time ON heartbeats(monitor_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_heartbeats_important ON heartbeats(monitor_id, important, checked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_heartbeats_time ON heartbeats(checked_at);
+CREATE INDEX IF NOT EXISTS idx_heartbeats_time_status ON heartbeats(checked_at, status);
 
 CREATE TABLE IF NOT EXISTS daily_stats (
   monitor_id TEXT NOT NULL,
@@ -56,6 +64,8 @@ CREATE TABLE IF NOT EXISTS daily_stats (
   ping_max INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (monitor_id, day)
 );
+
+CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats(day);
 
 CREATE TABLE IF NOT EXISTS notification_channels (
   id TEXT PRIMARY KEY,

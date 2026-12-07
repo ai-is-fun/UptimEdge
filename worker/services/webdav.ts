@@ -1,18 +1,6 @@
 import type { FullBackupPayload, WebDavBackupConfig, WebDavBackupFile } from '@shared/types'
-import { resolveSecretString, type Env } from './env'
-
-export const DEFAULT_WEBDAV_CONFIG: WebDavBackupConfig = {
-  enabled: false,
-  url: '',
-  username: '',
-  password: '',
-  filenamePrefix: 'uptimedge-backup',
-  autoBackupIntervalHours: 0,
-  maxBackups: 10,
-  lastBackupAt: 0,
-  lastBackupStatus: '',
-  lastBackupMessage: '',
-}
+import { sanitizeFilenamePrefix } from '@shared/schemas/settings'
+import { resolveSecretString, type Env } from '../env'
 
 const PROPFIND_XML = `<?xml version="1.0" encoding="utf-8" ?>
 <d:propfind xmlns:d="DAV:">
@@ -31,14 +19,6 @@ function encodeBasicAuth(username: string, password: string): string {
     binary += String.fromCharCode(byte)
   }
   return `Basic ${btoa(binary)}`
-}
-
-export function sanitizeFilenamePrefix(prefix: string | undefined): string {
-  const cleaned = (prefix || 'uptimedge-backup')
-    .trim()
-    .replace(/[^a-zA-Z0-9._-]/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return cleaned || 'uptimedge-backup'
 }
 
 function assertSafeBackupFilename(filename: string): string {
@@ -83,8 +63,7 @@ function resolveWebDavEndpoint(
 
   const username = resolveSecretString(config.username || '', env)
   const password = resolveSecretString(config.password || '', env)
-  const authHeader =
-    username !== '' || password !== '' ? encodeBasicAuth(username, password) : null
+  const authHeader = username !== '' || password !== '' ? encodeBasicAuth(username, password) : null
 
   return {
     dirUrl: parsed.toString(),
@@ -106,6 +85,14 @@ function buildHeaders(
 
 function decodeXmlEntities(input: string): string {
   return input
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _m
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number.parseInt(dec, 10)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _m
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
@@ -132,8 +119,7 @@ function extractTagText(block: string, tagName: string): string | null {
 }
 
 export function parseWebDavPropfindXml(xml: string, dirPathname: string): WebDavBackupFile[] {
-  const responseRe =
-    /<(?:[\w-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi
+  const responseRe = /<(?:[\w-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi
   const normalizedDir = safeDecodeUriComponent(dirPathname).replace(/\/+$/, '')
   const byName = new Map<string, WebDavBackupFile>()
 

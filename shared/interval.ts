@@ -12,17 +12,8 @@ export const MONITOR_INTERVAL_PRESETS = [
 ] as const
 
 export type MonitorIntervalPreset = (typeof MONITOR_INTERVAL_PRESETS)[number]
-export type IntervalUnit = 'minute' | 'hour' | 'day'
 
-export type IntervalValidationResult =
-  | { ok: true; value: number }
-  | { ok: false; error: string }
-
-const UNIT_MULTIPLIERS: Record<IntervalUnit, number> = {
-  minute: 60,
-  hour: 3600,
-  day: 86400,
-}
+export type IntervalValidationResult = { ok: true; value: number } | { ok: false; error: string }
 
 function parseFiniteNumber(raw: unknown): number | null {
   if (typeof raw === 'number') {
@@ -72,32 +63,10 @@ export function clampIntervalSec(raw: unknown): number {
   return Math.max(MIN_INTERVAL_SEC, Math.min(MAX_INTERVAL_SEC, Math.round(num)))
 }
 
-export function decomposeInterval(sec: number): { value: number; unit: IntervalUnit } {
-  const safe = clampIntervalSec(sec)
-  if (safe >= UNIT_MULTIPLIERS.day && safe % UNIT_MULTIPLIERS.day === 0) {
-    return { value: safe / UNIT_MULTIPLIERS.day, unit: 'day' }
-  }
-  if (safe >= UNIT_MULTIPLIERS.hour && safe % UNIT_MULTIPLIERS.hour === 0) {
-    return { value: safe / UNIT_MULTIPLIERS.hour, unit: 'hour' }
-  }
-  if (safe >= UNIT_MULTIPLIERS.minute && safe % UNIT_MULTIPLIERS.minute === 0) {
-    return { value: safe / UNIT_MULTIPLIERS.minute, unit: 'minute' }
-  }
-  return { value: Math.max(1, Math.round(safe / UNIT_MULTIPLIERS.minute)), unit: 'minute' }
-}
-
-export function composeInterval(value: number, unit: IntervalUnit): number {
-  if (!Number.isFinite(value)) {
-    return Number.NaN
-  }
-  return Math.round(value * UNIT_MULTIPLIERS[unit])
-}
-
 export type IntervalParseErrorCode = 'empty' | 'format' | 'min' | 'max'
 
 export type IntervalParseResult =
-  | { ok: true; value: number }
-  | { ok: false; code: IntervalParseErrorCode; error: string }
+  { ok: true; value: number } | { ok: false; code: IntervalParseErrorCode; error: string }
 
 const UNIT_GROUP_PATTERN =
   'days?|d|天|日|hours?|hrs?|h|小时|时|minutes?|mins?|m|分钟|分|seconds?|secs?|s|秒钟|秒'
@@ -110,13 +79,37 @@ const TOKEN_INTERVAL_RE = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT_GROUP_PATTER
 function unitMultiplier(unitToken: string): number | null {
   const u = unitToken.toLowerCase()
   if (u === 'd' || u === 'day' || u === 'days' || u === '天' || u === '日') return 86400
-  if (u === 'h' || u === 'hr' || u === 'hrs' || u === 'hour' || u === 'hours' || u === '小时' || u === '时') {
+  if (
+    u === 'h' ||
+    u === 'hr' ||
+    u === 'hrs' ||
+    u === 'hour' ||
+    u === 'hours' ||
+    u === '小时' ||
+    u === '时'
+  ) {
     return 3600
   }
-  if (u === 'm' || u === 'min' || u === 'mins' || u === 'minute' || u === 'minutes' || u === '分钟' || u === '分') {
+  if (
+    u === 'm' ||
+    u === 'min' ||
+    u === 'mins' ||
+    u === 'minute' ||
+    u === 'minutes' ||
+    u === '分钟' ||
+    u === '分'
+  ) {
     return 60
   }
-  if (u === 's' || u === 'sec' || u === 'secs' || u === 'second' || u === 'seconds' || u === '秒钟' || u === '秒') {
+  if (
+    u === 's' ||
+    u === 'sec' ||
+    u === 'secs' ||
+    u === 'second' ||
+    u === 'seconds' ||
+    u === '秒钟' ||
+    u === '秒'
+  ) {
     return 1
   }
   return null
@@ -170,4 +163,3 @@ export function parseIntervalInput(raw: string): IntervalParseResult {
   }
   return { ok: true, value: totalSeconds }
 }
-

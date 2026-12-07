@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STATUS, type MonitorRecord } from '@shared/types'
-import { getMonitorById, upsertMonitor, upsertNotificationChannel } from '../../worker/db/queries'
-import { applyMonitorOutcome, isPullMonitorDue, isPushMonitorOverdue } from '../../worker/scheduler'
+import {
+  getGlobalSettings,
+  getMonitorById,
+  saveGlobalSettings,
+  upsertMonitor,
+  upsertNotificationChannel,
+} from '../../worker/db/repositories'
+import {
+  applyMonitorOutcome,
+  isPullMonitorDue,
+  isPushMonitorOverdue,
+  runDueChecks,
+  shouldEvaluateOverduePush,
+} from '../../worker/services/scheduler'
 import { applySchemaSql, createTestD1 } from '../helpers/d1'
 
 function makeMonitorStub(overrides: Partial<MonitorRecord> = {}): MonitorRecord {
@@ -14,12 +26,14 @@ function makeMonitorStub(overrides: Partial<MonitorRecord> = {}): MonitorRecord 
     sortOrder: 0,
     pinned: false,
     intervalSec: 300,
+    retryIntervalSec: null,
     timeoutMs: 10000,
     maxRetries: 1,
     retryCount: 0,
     currentStatus: STATUS.PENDING,
     lastCheckedAt: 0,
     lastStatusChangeAt: 0,
+    lastPushAt: 0,
     target: 'https://example.com',
     pushToken: null,
     config: {},
@@ -30,41 +44,115 @@ function makeMonitorStub(overrides: Partial<MonitorRecord> = {}): MonitorRecord 
   }
 }
 
-describe('worker/scheduler baseline', () => {
+describe('worker/services/scheduler', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
-  it('evaluates pull and push monitor schedules accurately', () => {
+  it('accelerates PENDING pull retries on next 1-minute cron while respecting normal interval when UP/DOWN', () => {
     expect(isPullMonitorDue(makeMonitorStub({ type: 'push' }), 2000)).toBe(false)
-    expect(isPullMonitorDue(makeMonitorStub({ intervalSec: 300, lastCheckedAt: 1705 }), 2000)).toBe(
+    // Never checked yet -> immediately due
+    expect(isPullMonitorDue(makeMonitorStub({ intervalSec: 3600, lastCheckedAt: 0 }), 2000)).toBe(
       true
     )
-    expect(isPullMonitorDue(makeMonitorStub({ intervalSec: 300, lastCheckedAt: 1706 }), 2000)).toBe(
-      false
-    )
+
+    // UP monitor with 1h interval waits full interval
     expect(
-      isPullMonitorDue(makeMonitorStub({ intervalSec: 300, lastCheckedAt: 1999 }), 2000, true)
+      isPullMonitorDue(
+        makeMonitorStub({ currentStatus: STATUS.UP, intervalSec: 3600, lastCheckedAt: 1940 }),
+        2000
+      )
+    ).toBe(false)
+    expect(
+      isPullMonitorDue(
+        makeMonitorStub({ currentStatus: STATUS.UP, intervalSec: 3600, lastCheckedAt: 1705 }),
+        5300
+      )
     ).toBe(true)
 
-    expect(isPushMonitorOverdue(makeMonitorStub({ type: 'http', lastCheckedAt: 100 }), 2000)).toBe(
-      false
-    )
-    expect(isPushMonitorOverdue(makeMonitorStub({ type: 'push', lastCheckedAt: 0 }), 2000)).toBe(
+    // PENDING monitor with 1h interval retries in ~60s instead of waiting 1h
+    expect(
+      isPullMonitorDue(
+        makeMonitorStub({ currentStatus: STATUS.PENDING, intervalSec: 3600, lastCheckedAt: 1940 }),
+        2000
+      )
+    ).toBe(true)
+    expect(
+      isPullMonitorDue(
+        makeMonitorStub({ currentStatus: STATUS.PENDING, intervalSec: 3600, lastCheckedAt: 1980 }),
+        2000
+      )
+    ).toBe(false)
+
+    // Custom retryIntervalSec is respected when set
+    expect(
+      isPullMonitorDue(
+        makeMonitorStub({
+          currentStatus: STATUS.PENDING,
+          intervalSec: 3600,
+          retryIntervalSec: 180,
+          lastCheckedAt: 1900,
+        }),
+        2000
+      )
+    ).toBe(false)
+    expect(
+      isPullMonitorDue(
+        makeMonitorStub({
+          currentStatus: STATUS.PENDING,
+          intervalSec: 3600,
+          retryIntervalSec: 180,
+          lastCheckedAt: 1820,
+        }),
+        2000
+      )
+    ).toBe(true)
+  })
+
+  it('evaluates push overdue using lastPushAt without being corrupted by overdue checks', () => {
+    expect(isPushMonitorOverdue(makeMonitorStub({ type: 'http', lastPushAt: 100 }), 2000)).toBe(
       false
     )
     expect(
+      isPushMonitorOverdue(makeMonitorStub({ type: 'push', lastPushAt: 0, lastCheckedAt: 0 }), 2000)
+    ).toBe(false)
+    expect(
       isPushMonitorOverdue(
-        makeMonitorStub({ type: 'push', intervalSec: 300, lastCheckedAt: 1685 }),
+        makeMonitorStub({ type: 'push', intervalSec: 300, lastPushAt: 1685 }),
         2000
       )
     ).toBe(false)
     expect(
       isPushMonitorOverdue(
-        makeMonitorStub({ type: 'push', intervalSec: 300, lastCheckedAt: 1684 }),
+        makeMonitorStub({ type: 'push', intervalSec: 300, lastPushAt: 1684 }),
         2000
       )
     ).toBe(true)
+
+    // Even when lastCheckedAt was updated recently by cron, lastPushAt stays old so it remains overdue
+    const overduePending = makeMonitorStub({
+      type: 'push',
+      currentStatus: STATUS.PENDING,
+      intervalSec: 300,
+      lastPushAt: 1000,
+      lastCheckedAt: 1940,
+    })
+    expect(isPushMonitorOverdue(overduePending, 2000)).toBe(true)
+    expect(shouldEvaluateOverduePush(overduePending, 2000)).toBe(true)
+
+    // Once DOWN, only records periodic heartbeat every intervalSec rather than every 60s
+    const overdueDownRecent = makeMonitorStub({
+      type: 'push',
+      currentStatus: STATUS.DOWN,
+      intervalSec: 300,
+      lastPushAt: 1000,
+      lastCheckedAt: 1940,
+    })
+    expect(shouldEvaluateOverduePush(overdueDownRecent, 2000)).toBe(false)
+    expect(shouldEvaluateOverduePush({ ...overdueDownRecent, lastCheckedAt: 1700 }, 2000)).toBe(
+      true
+    )
   })
 
   it('handles UP -> PENDING -> DOWN -> UP transitions with retries and notifications', async () => {
@@ -91,7 +179,6 @@ describe('worker/scheduler baseline', () => {
       maxRetries: 1,
     })
 
-    // 1. Initial UP check: transitions to UP, no alert dispatched
     const r1 = await applyMonitorOutcome({
       db,
       env: {},
@@ -107,7 +194,6 @@ describe('worker/scheduler baseline', () => {
     expect(r1).toEqual({ finalStatus: STATUS.UP, notified: false })
     expect(fetchMock).not.toHaveBeenCalled()
 
-    // 2. First failure: enters PENDING debounce without notifying
     monitor = (await getMonitorById(db, monitor.id))!
     const r2 = await applyMonitorOutcome({
       db,
@@ -124,7 +210,6 @@ describe('worker/scheduler baseline', () => {
     expect(r2).toEqual({ finalStatus: STATUS.PENDING, notified: false })
     expect(fetchMock).not.toHaveBeenCalled()
 
-    // 3. Second consecutive failure: exceeds maxRetries, transitions to DOWN and notifies
     monitor = (await getMonitorById(db, monitor.id))!
     const r3 = await applyMonitorOutcome({
       db,
@@ -141,7 +226,6 @@ describe('worker/scheduler baseline', () => {
     expect(r3).toEqual({ finalStatus: STATUS.DOWN, notified: true })
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    // 4. Subsequent DOWN check does not spam duplicate alert
     monitor = (await getMonitorById(db, monitor.id))!
     const r4 = await applyMonitorOutcome({
       db,
@@ -158,7 +242,6 @@ describe('worker/scheduler baseline', () => {
     expect(r4).toEqual({ finalStatus: STATUS.DOWN, notified: false })
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    // 5. Recovery UP from DOWN notifies once
     monitor = (await getMonitorById(db, monitor.id))!
     const r5 = await applyMonitorOutcome({
       db,
@@ -216,5 +299,45 @@ describe('worker/scheduler baseline', () => {
     expect(outcome).toEqual({ finalStatus: STATUS.MAINTENANCE, notified: false })
     expect(fetchMock).not.toHaveBeenCalled()
     expect((await getMonitorById(db, monitor.id))?.currentStatus).toBe(STATUS.MAINTENANCE)
+  })
+
+  it('skips cdn-cgi/trace when no pull monitors are due and cools down failed WebDAV backups', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-15T12:10:00Z'))
+
+    const db = createTestD1()
+    await applySchemaSql(db)
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response('Unauthorized', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    // Configure WebDAV auto backup
+    await saveGlobalSettings(db, {
+      webdav: {
+        url: 'https://dav.example.com/backups',
+        autoBackupIntervalHours: 6,
+      },
+    })
+
+    // First cron: WebDAV PUT fails -> records lastBackupAttemptAt and error status; no trace fetch
+    await runDueChecks({ DB: db })
+    const afterFirst = await getGlobalSettings(db)
+    expect(afterFirst.webdav.lastBackupStatus).toBe('error')
+    expect(afterFirst.webdav.lastBackupAttemptAt).toBe(Math.floor(Date.now() / 1000))
+    const traceCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes('cdn-cgi/trace'))
+    expect(traceCalls).toHaveLength(0)
+
+    const callsAfterFirst = fetchMock.mock.calls.length
+    expect(callsAfterFirst).toBe(1) // 1 WebDAV PUT attempt
+
+    // Second cron 5 minutes later: in 1h cooldown, WebDAV must NOT retry
+    vi.advanceTimersByTime(5 * 60 * 1000)
+    await runDueChecks({ DB: db })
+    expect(fetchMock).toHaveBeenCalledTimes(callsAfterFirst)
+
+    // Third cron 61 minutes after initial failure: cooldown expired, WebDAV retries once
+    vi.advanceTimersByTime(57 * 60 * 1000)
+    await runDueChecks({ DB: db })
+    expect(fetchMock).toHaveBeenCalledTimes(callsAfterFirst + 1)
   })
 })

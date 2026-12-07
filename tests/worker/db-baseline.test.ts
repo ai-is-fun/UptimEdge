@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STATUS } from '@shared/types'
+import { ensureSchema, ensureSchemaForDb } from '../../worker/db/migrations'
 import {
   deleteMonitor,
   deleteNotificationChannel,
+  deleteStatusPage,
   exportFullBackup,
   getActiveMaintenanceMonitorIds,
   getAdminMonitorDetail,
   getChannelsForMonitor,
   getDefaultStatusPage,
   getGlobalSettings,
+  getMaintenanceById,
+  getMonitorBadgeMetric,
   getMonitorById,
   getMonitorOverviewBundle,
   importFullBackup,
@@ -23,10 +27,10 @@ import {
   upsertMonitor,
   upsertNotificationChannel,
   upsertStatusPage,
-} from '../../worker/db/queries'
+} from '../../worker/db/repositories'
 import { applySchemaSql, createTestD1 } from '../helpers/d1'
 
-describe('worker/db baseline', () => {
+describe('worker/db baseline & migrations', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-06-15T12:00:00Z'))
@@ -34,10 +38,9 @@ describe('worker/db baseline', () => {
 
   afterEach(() => {
     vi.useRealTimers()
-    vi.resetModules()
   })
 
-  it('initializes matching tables between schema.sql and ensureSchema, and migrates legacy monitors missing pinned', async () => {
+  it('initializes matching tables between schema.sql and ensureSchema, handles concurrent calls, and migrates legacy tables', async () => {
     const sqlDb = createTestD1()
     await applySchemaSql(sqlDb)
     const sqlTables = await sqlDb
@@ -46,10 +49,14 @@ describe('worker/db baseline', () => {
       )
       .all<{ name: string }>()
 
-    vi.resetModules()
-    const { ensureSchema } = await import('../../worker/db/schema')
     const runtimeDb = createTestD1()
-    await ensureSchema({ DB: runtimeDb })
+    // Verify concurrent ensureSchema calls do not race
+    await Promise.all([
+      ensureSchema({ DB: runtimeDb }),
+      ensureSchema({ DB: runtimeDb }),
+      ensureSchemaForDb(runtimeDb),
+    ])
+
     const runtimeTables = await runtimeDb
       .prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -61,9 +68,7 @@ describe('worker/db baseline', () => {
     const defaultPage = await getDefaultStatusPage(runtimeDb)
     expect(defaultPage?.slug).toBe('default')
 
-    // Verify legacy monitors table without `pinned` gets altered cleanly
-    vi.resetModules()
-    const { ensureSchema: ensureLegacy } = await import('../../worker/db/schema')
+    // Verify legacy monitors table without pinned, last_push_at, retry_interval_sec upgrades cleanly
     const legacyDb = createTestD1()
     await legacyDb.exec(`
       CREATE TABLE monitors (
@@ -86,13 +91,21 @@ describe('worker/db baseline', () => {
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      INSERT INTO monitors (id, name, type, push_token, last_checked_at, created_at, updated_at)
+      VALUES ('legacy-push', 'Legacy Push', 'push', 'tok123', 1700000000, 1700000000, 1700000000);
     `)
-    await ensureLegacy({ DB: legacyDb })
+    await ensureSchema({ DB: legacyDb })
     const cols = await legacyDb.prepare('PRAGMA table_info(monitors)').all<{ name: string }>()
-    expect(cols.results.some((c) => c.name === 'pinned')).toBe(true)
+    const colNames = cols.results.map((c) => c.name)
+    expect(colNames).toContain('pinned')
+    expect(colNames).toContain('last_push_at')
+    expect(colNames).toContain('retry_interval_sec')
+
+    const migratedPush = await getMonitorById(legacyDb, 'legacy-push')
+    expect(migratedPush?.lastPushAt).toBe(1700000000)
   })
 
-  it('handles monitor CRUD, default channel binding, pinning, and cascading delete', async () => {
+  it('handles monitor CRUD, default channel binding, pinning, and cascading cleanup on delete', async () => {
     const db = createTestD1()
     await applySchemaSql(db)
 
@@ -129,6 +142,19 @@ describe('worker/db baseline', () => {
     expect(m1.notificationChannelIds).toEqual([defaultCh.id])
     expect(m2.pushToken).toMatch(/^[0-9a-f]{24}$/)
 
+    await upsertStatusPage(db, {
+      slug: 'default',
+      title: 'Status',
+      isDefault: true,
+      groups: [{ name: 'Core', monitorIds: [m1.id, m2.id] }],
+    })
+    const mnt = await upsertMaintenance(db, {
+      title: 'Maint',
+      body: 'Rolling update',
+      monitorIds: [m1.id, m2.id],
+      startAt: 1000,
+    })
+
     // Only active channels should be returned for monitor dispatch
     const m2ActiveChannels = await getChannelsForMonitor(db, m2.id)
     expect(m2ActiveChannels.map((c) => c.id)).toEqual([defaultCh.id])
@@ -140,14 +166,18 @@ describe('worker/db baseline', () => {
     await toggleMonitorActive(db, m1.id, false)
     expect((await getMonitorById(db, m1.id))?.active).toBe(false)
 
+    // Deleting m1 must clean up status_pages.groups_json and maintenances.monitor_ids_json
     await deleteMonitor(db, m1.id)
     expect(await getMonitorById(db, m1.id)).toBeNull()
+    const defaultPageAfter = await getDefaultStatusPage(db)
+    expect(defaultPageAfter?.groups[0].monitorIds).toEqual([m2.id])
+    expect((await getMaintenanceById(db, mnt.id))?.monitorIds).toEqual([m2.id])
 
     await deleteNotificationChannel(db, defaultCh.id)
     expect(await getChannelsForMonitor(db, m2.id)).toEqual([])
   })
 
-  it('records heartbeats and computes overview & detail stats accurately', async () => {
+  it('records heartbeats, avoids cross-monitor leakage, and computes overview, detail, and badge stats', async () => {
     const db = createTestD1()
     await applySchemaSql(db)
 
@@ -156,6 +186,13 @@ describe('worker/db baseline', () => {
       name: 'Web Edge',
       type: 'http',
       target: 'https://example.com',
+      intervalSec: 60,
+    })
+    const other = await upsertMonitor(db, {
+      id: 'other-mon',
+      name: 'Other',
+      type: 'http',
+      target: 'https://other.example.com',
       intervalSec: 60,
     })
 
@@ -202,7 +239,22 @@ describe('worker/db baseline', () => {
       statusChanged: true,
       countInStats: true,
     })
+    await recordCheckOutcome(db, {
+      monitorId: other.id,
+      heartbeatStatus: STATUS.DOWN,
+      nextMonitorStatus: STATUS.DOWN,
+      nextRetryCount: 1,
+      important: true,
+      ping: 0,
+      msg: 'Timeout',
+      location: 'LAX',
+      checkedAt: nowSec,
+      duration: 0,
+      statusChanged: true,
+      countInStats: true,
+    })
 
+    // Overview bundle scoped only to requested monitor
     const { adminItems, publicMap } = await getMonitorOverviewBundle(db, [mon], 10)
     expect(adminItems).toHaveLength(1)
     expect(adminItems[0].uptime24h).toBe(66.67)
@@ -211,6 +263,7 @@ describe('worker/db baseline', () => {
     expect(adminItems[0].latestPing).toBe(200)
     expect(adminItems[0].latestLocation).toBe('NRT')
     expect(publicMap.get(mon.id)?.heartbeats).toHaveLength(3)
+    expect(publicMap.has(other.id)).toBe(false)
 
     const detail = await getAdminMonitorDetail(db, mon.id)
     expect(detail?.uptime7d).toBe(66.67)
@@ -224,9 +277,27 @@ describe('worker/db baseline', () => {
       pingSum: 300,
       pingCount: 2,
     })
+
+    const refreshedMon = (await getMonitorById(db, mon.id))!
+    expect(await getMonitorBadgeMetric(db, refreshedMon, 'status')).toEqual({
+      kind: 'status',
+      status: STATUS.UP,
+    })
+    expect(await getMonitorBadgeMetric(db, refreshedMon, 'ping')).toEqual({
+      kind: 'ping',
+      ping: 200,
+    })
+    expect(await getMonitorBadgeMetric(db, refreshedMon, 'uptime24h')).toEqual({
+      kind: 'uptime',
+      value: 66.67,
+    })
+    expect(await getMonitorBadgeMetric(db, refreshedMon, 'uptime30d')).toEqual({
+      kind: 'uptime',
+      value: 66.67,
+    })
   })
 
-  it('manages status pages, maintenances, and full backup export/import roundtrip', async () => {
+  it('manages status pages, reassigns default on delete, and handles redacted vs full backup roundtrips', async () => {
     const db = createTestD1()
     await applySchemaSql(db)
 
@@ -236,6 +307,24 @@ describe('worker/db baseline', () => {
       homePageMode: 'status',
       groupOrder: ['Core'],
       pinnedGroups: ['Core'],
+      webdav: {
+        url: 'https://dav.example.com/backups',
+        username: 'admin',
+        password: 'plain-webdav-password',
+      },
+    })
+
+    const tgPlain = await upsertNotificationChannel(db, {
+      id: 'ch-plain',
+      name: 'Plain TG',
+      type: 'telegram',
+      config: { botToken: 'raw-bot-token', chatId: '100' },
+    })
+    await upsertNotificationChannel(db, {
+      id: 'ch-secret-ref',
+      name: 'Secret Ref TG',
+      type: 'telegram',
+      config: { botToken: '${TG_BOT_TOKEN}', chatId: '100' },
     })
 
     const mon = await upsertMonitor(db, {
@@ -245,6 +334,7 @@ describe('worker/db baseline', () => {
       groupName: 'Core',
       target: 'https://api.example.com',
       intervalSec: 300,
+      notificationChannelIds: [tgPlain.id],
     })
 
     await upsertStatusPage(db, {
@@ -252,6 +342,7 @@ describe('worker/db baseline', () => {
       title: 'Default Page',
       isDefault: true,
       published: true,
+      password: 'page-secret-password',
     })
     await upsertStatusPage(db, {
       slug: 'internal',
@@ -265,45 +356,58 @@ describe('worker/db baseline', () => {
     expect(pages.find((p) => p.slug === 'internal')?.isDefault).toBe(true)
     expect(pages.find((p) => p.slug === 'default')?.isDefault).toBe(false)
 
+    // Deleting the default status page reassigns default to the remaining page
+    await deleteStatusPage(db, 'internal')
+    const afterDeletePages = await listStatusPages(db)
+    expect(afterDeletePages.find((p) => p.slug === 'default')?.isDefault).toBe(true)
+    expect((await getGlobalSettings(db)).defaultStatusPageSlug).toBe('default')
+
     const nowSec = Math.floor(Date.now() / 1000)
     await upsertMaintenance(db, {
       id: 'mnt-active',
       title: 'DB Upgrade',
       body: 'Scheduled upgrade',
-      statusPageSlug: 'internal',
+      statusPageSlug: 'default',
       monitorIds: [mon.id],
       startAt: nowSec - 60,
       endAt: nowSec + 600,
       color: 'amber',
     })
-    await upsertMaintenance(db, {
-      id: 'mnt-future',
-      title: 'Future Window',
-      body: 'Later',
-      statusPageSlug: '',
-      monitorIds: [mon.id],
-      startAt: nowSec + 3600,
-      endAt: nowSec + 7200,
-      color: 'blue',
-    })
 
     const activeIds = await getActiveMaintenanceMonitorIds(db, nowSec)
     expect(activeIds.has(mon.id)).toBe(true)
-    expect((await listMaintenances(db, 'default')).map((m) => m.id)).toEqual(['mnt-future'])
+    expect((await listMaintenances(db, 'default')).map((m) => m.id)).toEqual(['mnt-active'])
 
-    const backup = await exportFullBackup(db)
-    expect(backup.schemaVersion).toBe(1)
+    // Default export redacts plaintext passwords while preserving ${SECRET} references
+    const redactedBackup = await exportFullBackup(db)
+    expect(redactedBackup.redacted).toBe(true)
+    expect(redactedBackup.settings.webdav.password).toBe('')
+    expect(redactedBackup.statusPages[0].password).toBe('')
+    expect(
+      redactedBackup.notificationChannels.find((c) => c.id === 'ch-plain')?.config.botToken
+    ).toBe('')
+    expect(
+      redactedBackup.notificationChannels.find((c) => c.id === 'ch-secret-ref')?.config.botToken
+    ).toBe('${TG_BOT_TOKEN}')
+
+    // Importing redacted backup back into existing DB preserves existing secrets
+    await importFullBackup(db, redactedBackup)
+    expect((await getGlobalSettings(db)).webdav.password).toBe('plain-webdav-password')
+    expect((await getDefaultStatusPage(db))?.password).toBe('page-secret-password')
+
+    // Full export with includeSecrets keeps plaintext passwords for lossless disaster recovery
+    const fullBackup = await exportFullBackup(db, { includeSecrets: true })
+    expect(fullBackup.redacted).toBe(false)
+    expect(fullBackup.settings.webdav.password).toBe('plain-webdav-password')
 
     const restoredDb = createTestD1()
     await applySchemaSql(restoredDb)
-    await importFullBackup(restoredDb, backup)
+    await importFullBackup(restoredDb, fullBackup)
 
     expect((await getGlobalSettings(restoredDb)).timezone).toBe('Asia/Shanghai')
+    expect((await getGlobalSettings(restoredDb)).webdav.password).toBe('plain-webdav-password')
     expect((await listMonitors(restoredDb)).map((m) => m.id)).toEqual(['core-api'])
-    expect((await listStatusPages(restoredDb)).map((p) => p.slug)).toEqual(['internal', 'default'])
-    expect((await listMaintenances(restoredDb)).map((m) => m.id)).toEqual([
-      'mnt-future',
-      'mnt-active',
-    ])
+    expect((await listStatusPages(restoredDb)).map((p) => p.slug)).toEqual(['default'])
+    expect((await listMaintenances(restoredDb)).map((m) => m.id)).toEqual(['mnt-active'])
   })
 })

@@ -249,6 +249,7 @@ function createDefaultWebDavConfig(): WebDavBackupConfig {
     autoBackupIntervalHours: 0,
     maxBackups: 10,
     lastBackupAt: 0,
+    lastBackupAttemptAt: 0,
     lastBackupStatus: '',
     lastBackupMessage: '',
   }

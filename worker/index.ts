@@ -1,15 +1,15 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { MonitorRecord } from '@shared/types'
-import { handleApiRequest } from './api'
-import { getWorkerLocation, runLocalCheck } from './checker'
+import { app } from './app'
 import type { Env } from './env'
-import { runDueChecks } from './scheduler'
+import { getWorkerLocation, runLocalCheck } from './services/checker'
+import { runDueChecks } from './services/scheduler'
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/api/')) {
-      return handleApiRequest(request, env)
+      return app.fetch(request, env, ctx)
     }
     if (env.ASSETS) {
       return env.ASSETS.fetch(request)
@@ -17,7 +17,11 @@ export default {
     return new Response('Assets binding not available', { status: 404 })
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    _ctx: ExecutionContext
+  ): Promise<void> {
     const summary = await runDueChecks(env)
     console.log(
       `[UptimEdge Cron @ ${summary.location}] checked=${summary.checkedCount}, up=${summary.upCount}, down=${summary.downCount}, pending=${summary.pendingCount}, maint=${summary.maintenanceCount}`

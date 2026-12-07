@@ -1,6 +1,6 @@
 import type { MonitorRecord, NotificationChannel } from '@shared/types'
+import { resolveSecretValue, type Env } from '../env'
 import { fetchTimeout } from './checker'
-import { resolveSecretValue, type Env } from './env'
 
 export type NotificationPayloadVars = {
   title: string
@@ -67,17 +67,43 @@ export function buildNotificationVars(params: {
   }
 }
 
-function interpolateTemplate(str: string, vars: NotificationPayloadVars): string {
-  return str
-    .replaceAll('$MSG', vars.msg)
-    .replaceAll('$TITLE', vars.title)
-    .replaceAll('$MONITOR_NAME', vars.monitorName)
-    .replaceAll('$MONITOR_ID', vars.monitorId)
-    .replaceAll('$STATUS', vars.status)
-    .replaceAll('$REASON', vars.reason)
-    .replaceAll('$PING', String(vars.ping))
-    .replaceAll('$LOCATION', vars.location)
-    .replaceAll('$TIME', vars.time)
+const TEMPLATE_TOKEN_RE =
+  /\$(MSG|TITLE|MONITOR_NAME|MONITOR_ID|STATUS|REASON|PING|LOCATION|TIME)\b/g
+
+function lookupTemplateVar(key: string, vars: NotificationPayloadVars): string {
+  switch (key) {
+    case 'MSG':
+      return vars.msg
+    case 'TITLE':
+      return vars.title
+    case 'MONITOR_NAME':
+      return vars.monitorName
+    case 'MONITOR_ID':
+      return vars.monitorId
+    case 'STATUS':
+      return vars.status
+    case 'REASON':
+      return vars.reason
+    case 'PING':
+      return String(vars.ping)
+    case 'LOCATION':
+      return vars.location
+    case 'TIME':
+      return vars.time
+    default:
+      return `$${key}`
+  }
+}
+
+export function interpolateTemplate(
+  str: string,
+  vars: NotificationPayloadVars,
+  encode = false
+): string {
+  return str.replace(TEMPLATE_TOKEN_RE, (_match, key: string) => {
+    const val = lookupTemplateVar(key, vars)
+    return encode ? encodeURIComponent(val) : val
+  })
 }
 
 function interpolateValue(val: unknown, vars: NotificationPayloadVars): unknown {
@@ -239,7 +265,7 @@ export async function sendChannelNotification(
             error: 'Webhook URL is required',
           }
         }
-        url = interpolateTemplate(cfg.url, vars)
+        url = interpolateTemplate(cfg.url, vars, true)
         const payloadType = cfg.payloadType || 'json'
         method = cfg.method || (payloadType === 'param' ? 'GET' : 'POST')
         if (cfg.headers) {
