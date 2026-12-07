@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Activity,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   Bell,
   CalendarClock,
   Check,
   ChevronDown,
+  ChevronRight,
   Cloud,
   CloudDownload,
   CloudUpload,
@@ -105,8 +107,42 @@ const isSmUp = computed(() => viewportWidth.value >= 640)
 const isMdUp = computed(() => viewportWidth.value >= 768)
 const isDesktop = computed(() => viewportWidth.value >= 1024)
 const mobileNavOpen = ref(false)
+const mobileDetailOpen = ref(false)
+const mainContentRef = ref<InstanceType<typeof NLayoutContent> | null>(null)
+let currentMainScrollTop = 0
+let savedMobileListScrollTop = 0
+
+function onMainContentScroll(e: Event) {
+  const target = e.target as HTMLElement | null
+  if (target) currentMainScrollTop = target.scrollTop
+}
+
+const showMonitorList = computed(() => isDesktop.value || !mobileDetailOpen.value)
+const showMonitorDetail = computed(() => isDesktop.value || mobileDetailOpen.value)
+
+function selectMonitor(id: string) {
+  selectedMonitorId.value = id
+  if (!isDesktop.value) {
+    savedMobileListScrollTop = currentMainScrollTop
+    mobileDetailOpen.value = true
+    void nextTick(() => {
+      mainContentRef.value?.scrollTo({ top: 0 })
+      currentMainScrollTop = 0
+    })
+  }
+}
+
+function closeMobileDetail() {
+  mobileDetailOpen.value = false
+  void nextTick(() => {
+    mainContentRef.value?.scrollTo({ top: savedMobileListScrollTop })
+    currentMainScrollTop = savedMobileListScrollTop
+  })
+}
+
 watch(isDesktop, (desktop) => {
   if (desktop) mobileNavOpen.value = false
+  mobileDetailOpen.value = false
 })
 
 function onWindowResize() {
@@ -131,6 +167,7 @@ function tabFromQuery(): AdminTab {
 }
 const activeTab = ref<AdminTab>(tabFromQuery())
 watch(activeTab, (tab) => {
+  if (tab !== 'monitors') mobileDetailOpen.value = false
   if (route.query.tab !== tab) router.replace({ query: { ...route.query, tab } })
 })
 watch(
@@ -265,6 +302,8 @@ async function handleLogout() {
   authenticated.value = false
   selectedMonitorId.value = null
   selectedDetail.value = null
+  mobileDetailOpen.value = false
+  savedMobileListScrollTop = 0
 }
 
 async function loadDashboard(silent = false): Promise<boolean> {
@@ -315,6 +354,7 @@ async function loadDashboard(silent = false): Promise<boolean> {
       await loadMonitorDetail(selectedMonitorId.value, silent)
     } else {
       selectedDetail.value = null
+      mobileDetailOpen.value = false
     }
     return true
   } catch (e: unknown) {
@@ -883,6 +923,7 @@ async function removeMonitor(mon: MonitorRecord) {
   if (resp.ok) {
     toast.success(t('admin.toast.deletedMonitor', { name: mon.name }))
     if (selectedMonitorId.value === mon.id) selectedMonitorId.value = null
+    if (!isDesktop.value) mobileDetailOpen.value = false
     await loadDashboard(true)
   }
 }
@@ -1314,6 +1355,7 @@ function onSelectTab(key: string) {
 }
 
 function onSelectMobileTab(key: string) {
+  if (key === 'monitors') mobileDetailOpen.value = false
   onSelectTab(key)
   mobileNavOpen.value = false
 }
@@ -1424,9 +1466,8 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
           </NButton>
 
           <RouterLink
-            v-if="isSmUp"
             :to="publicStatusPageUrl"
-            class="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :title="t('admin.header.publicStatusPage')"
             :aria-label="t('admin.header.publicStatusPage')"
           >
@@ -1437,7 +1478,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
 
           <button
             type="button"
-            class="shrink-0 cursor-pointer rounded-lg p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             :title="themeTooltip"
             :aria-label="themeTooltip"
             @click="cycleTheme"
@@ -1450,7 +1491,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
           <button
             v-if="authenticated"
             type="button"
-            class="shrink-0 cursor-pointer rounded-lg p-2 text-slate-600 transition hover:bg-red-500/10 hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
+            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-red-500/10 hover:text-red-600 sm:p-2 dark:text-slate-300 dark:hover:text-red-400"
             :title="t('admin.signOut')"
             :aria-label="t('admin.signOut')"
             @click="handleLogout"
@@ -1473,7 +1514,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
       </div>
 
       <!-- Onboarding: ADMIN_PASSWORD not configured -->
-      <div v-else-if="!adminConfigured" class="mx-auto my-auto w-full max-w-lg px-4 py-12">
+      <div v-else-if="!adminConfigured" class="mx-auto my-auto w-full max-w-lg px-3 py-8 sm:px-4 sm:py-12">
         <NCard class="w-full" :bordered="true" content-style="padding: 1.75rem">
           <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
             <ShieldAlert class="h-6 w-6" />
@@ -1482,7 +1523,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
           <p class="mt-2 text-center text-sm leading-relaxed text-slate-500 dark:text-slate-400">
             {{ t('admin.notConfiguredDesc') }}
           </p>
-          <div class="mt-5 rounded-xl bg-slate-50 p-4 font-mono text-xs text-slate-700 dark:bg-white/[0.04] dark:text-slate-300">
+          <div class="mt-5 break-words rounded-xl bg-slate-50 p-4 font-mono text-xs text-slate-700 dark:bg-white/[0.04] dark:text-slate-300">
             <div>{{ t('admin.onboarding.step1') }}</div>
             <div class="mt-1">→ {{ t('admin.onboarding.step2') }}</div>
             <div class="mt-1">→ {{ t('admin.onboarding.step3') }}</div>
@@ -1536,17 +1577,17 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
         </div>
       </NLayoutSider>
 
-      <NLayoutContent>
+      <NLayoutContent ref="mainContentRef" style="height: 100%" @scroll="onMainContentScroll">
         <main class="mx-auto w-full min-w-0 max-w-6xl px-3 py-4 sm:px-5 sm:py-5">
           <!-- TAB 1: MONITORS -->
           <div v-if="activeTab === 'monitors'">
-            <div v-if="!isDesktop" class="mb-3 flex items-center justify-between">
+            <div v-if="!isDesktop && !mobileDetailOpen" class="mb-3 flex items-center justify-between">
               <h2 class="text-base font-bold">{{ t('admin.tabs.monitors') }}</h2>
             </div>
             <div class="grid gap-5 lg:grid-cols-12">
-            <div class="flex min-w-0 flex-col gap-3 lg:col-span-4">
+            <div v-if="showMonitorList" data-testid="monitor-list-pane" class="flex min-w-0 flex-col gap-3 lg:col-span-4">
               <NCard size="small" :bordered="true">
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                   <NButton type="primary" class="flex-1" @click="openCreateMonitor">
                     <template #icon><Plus class="h-4 w-4" /></template>
                     {{ t('admin.newMonitor') }}
@@ -1605,7 +1646,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
               </NCard>
 
               <NCard size="small" :bordered="true" content-style="padding: 0">
-                <div class="max-h-[68vh] overflow-y-auto">
+                <div data-testid="monitor-list-scroll-container" class="lg:max-h-[68vh] lg:overflow-y-auto">
                   <div v-if="loadingDashboard && monitors.length === 0" class="p-6 text-center">
                     <NSpin size="small" />
                     <div class="mt-2 text-xs text-slate-400">{{ t('admin.monitors.loading') }}</div>
@@ -1624,7 +1665,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                       :draggable="canReorder"
                       data-testid="monitor-group-header"
                       :data-group-key="group.groupKey"
-                      class="group/hdr sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
+                      class="group/hdr lg:sticky lg:top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
                       :class="[
                         dragOverGroupKey === group.groupKey ? 'ring-2 ring-inset ring-emerald-500/60' : '',
                         draggingGroupKey === group.groupKey ? 'opacity-60' : '',
@@ -1729,9 +1770,9 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                           dragOverMonitorId === mon.id ? 'ring-2 ring-inset ring-emerald-500/60' : '',
                           draggingMonitorId === mon.id ? 'opacity-60' : '',
                         ]"
-                        @click="selectedMonitorId = mon.id"
-                        @keydown.enter.self="selectedMonitorId = mon.id"
-                        @keydown.space.self.prevent="selectedMonitorId = mon.id"
+                        @click="selectMonitor(mon.id)"
+                        @keydown.enter.self="selectMonitor(mon.id)"
+                        @keydown.space.self.prevent="selectMonitor(mon.id)"
                         @dragstart.stop="onMonitorDragStart($event, mon)"
                         @dragover.stop="onMonitorDragOver($event, mon)"
                         @dragleave.stop="onMonitorDragLeave(mon.id)"
@@ -1799,6 +1840,11 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                               </button>
                             </div>
                             <NTag size="tiny" :bordered="false" class="shrink-0 font-mono uppercase">{{ mon.type }}</NTag>
+                            <ChevronRight
+                              v-if="!isDesktop && !reorderMode"
+                              class="h-4 w-4 shrink-0 text-slate-400"
+                              aria-hidden="true"
+                            />
                           </div>
                         </div>
                         <div class="flex items-center gap-2.5">
@@ -1817,7 +1863,19 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
             </div>
 
             <!-- Right Detail Pane -->
-            <section class="min-w-0 lg:col-span-8">
+            <section v-if="showMonitorDetail" data-testid="monitor-detail-pane" class="min-w-0 lg:col-span-8">
+              <div v-if="!isDesktop" class="mb-3 flex items-center justify-between gap-2">
+                <NButton
+                  size="small"
+                  quaternary
+                  data-testid="mobile-back-to-list"
+                  @click="closeMobileDetail"
+                >
+                  <template #icon><ArrowLeft class="h-4 w-4" /></template>
+                  {{ t('admin.monitors.backToList') }}
+                </NButton>
+              </div>
+
               <NCard v-if="!selectedDetail && !loadingDetail" :bordered="true" class="min-h-[420px]" content-style="display:flex;align-items:center;justify-content:center">
                 <NEmpty :description="t('admin.selectMonitorPrompt')">
                   <template #icon><Activity class="h-10 w-10" /></template>
@@ -1837,7 +1895,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                   <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-2.5">
-                        <h2 class="truncate text-xl font-bold">{{ selectedDetail.monitor.name }}</h2>
+                        <h2 class="min-w-0 break-words text-lg font-bold sm:text-xl">{{ selectedDetail.monitor.name }}</h2>
                         <StatusBadge :status="selectedDetail.monitor.currentStatus" :active="selectedDetail.monitor.active" />
                         <NTag size="small" :bordered="false" class="font-mono uppercase">{{ selectedDetail.monitor.type }}</NTag>
                       </div>
@@ -1931,7 +1989,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                 </div>
 
                 <NCard size="small" :bordered="true">
-                  <div class="mb-3 flex items-center justify-between gap-2 text-xs">
+                  <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span class="font-semibold">{{ t('admin.monitors.recentHeartbeatsLast', { count: 60 }) }}</span>
                     <span class="tabular-nums text-slate-400">{{ t('admin.monitors.everyInterval', { interval: fmtInterval(selectedDetail.monitor.intervalSec) }) }}</span>
                   </div>
@@ -1993,7 +2051,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                     <NTag v-if="!sp.published" size="small" round :bordered="false">{{ t('admin.statusPages.draftBadge') }}</NTag>
                   </div>
                 </div>
-                <div class="mt-1 font-mono text-xs text-slate-500">/s/{{ sp.slug }}</div>
+                <div class="mt-1 break-all font-mono text-xs text-slate-500">/s/{{ sp.slug }}</div>
                 <p v-if="sp.description" class="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{{ sp.description }}</p>
                 <div class="mt-3 text-xs text-slate-400">
                   {{ sp.groups.length > 0 ? t('admin.statusPages.customGroupsCount', { count: sp.groups.length }, sp.groups.length) : t('admin.statusPages.allActiveMonitors') }}
@@ -2087,12 +2145,12 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                 <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="font-semibold">{{ m.title }}</h3>
+                      <h3 class="min-w-0 break-words font-semibold">{{ m.title }}</h3>
                       <NTag size="small" round :bordered="false" :type="maintStatus(m) === 'active' ? 'warning' : maintStatus(m) === 'upcoming' ? 'info' : 'default'">
                         {{ t(maintStatus(m) === 'active' ? 'admin.maintenances.statusActive' : maintStatus(m) === 'upcoming' ? 'admin.maintenances.statusUpcoming' : 'admin.maintenances.statusEnded') }}
                       </NTag>
                     </div>
-                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ m.body }}</p>
+                    <p class="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">{{ m.body }}</p>
                     <div class="tabular-nums mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
                       <span>{{ t('admin.maintenances.start') }}: {{ formatDateTime(m.startAt, locale) }}</span>
                       <span>{{ t('admin.maintenances.end') }}: {{ m.endAt ? formatDateTime(m.endAt, locale) : t('admin.maintenances.ongoing') }}</span>
@@ -2113,8 +2171,8 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
           <!-- TAB 5: SETTINGS & BACKUP -->
           <div v-else-if="activeTab === 'settings'" class="mx-auto max-w-3xl space-y-5">
             <NCard :title="t('admin.settings.globalTitle')" :bordered="true">
-              <div class="grid gap-4 sm:grid-cols-2">
-                <div>
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div class="min-w-0">
                   <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.timezoneLabel') }}</label>
                   <NSelect
                     v-model:value="settings.timezone"
@@ -2122,18 +2180,20 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                     :options="timezoneOptions"
                     :placeholder="t('admin.settings.timezonePlaceholder')"
                     data-testid="timezone-select"
+                    class="w-full"
                   />
                 </div>
-                <div>
+                <div class="min-w-0">
                   <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.retentionLabel') }}</label>
                   <NInputNumber v-model:value="settings.heartbeatRetentionDays" :min="1" :max="90" :precision="0" class="w-full" />
                 </div>
-                <div class="sm:col-span-2">
+                <div class="min-w-0 sm:col-span-2">
                   <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.settings.homeModeLabel') }}</label>
                   <NSelect
                     v-model:value="settings.homePageMode"
                     :options="homeModeOptions"
                     data-testid="home-mode-select"
+                    class="w-full"
                   />
                 </div>
               </div>
@@ -2241,16 +2301,16 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                 </div>
               </div>
 
-              <div v-if="secretKeys.length > 0" class="mt-3 text-[11px] text-slate-400">
-                {{ t('admin.monitorForm.availableSecrets') }}
-                <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1 font-mono" :bordered="false">
+              <div v-if="secretKeys.length > 0" class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                <span>{{ t('admin.monitorForm.availableSecrets') }}</span>
+                <NTag v-for="k in secretKeys" :key="k" size="small" class="font-mono" :bordered="false">
                   ${{ '{' + k + '}' }}
                 </NTag>
               </div>
 
               <div
                 v-if="settings.webdav.lastBackupStatus"
-                class="mt-3 rounded-lg px-3 py-2 text-xs"
+                class="mt-3 break-words rounded-lg px-3 py-2 text-xs"
                 :class="
                   settings.webdav.lastBackupStatus === 'ok'
                     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'

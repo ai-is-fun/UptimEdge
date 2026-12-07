@@ -216,6 +216,7 @@
       "everyInterval": "每 {interval}",
       "moreActions": "更多操作",
       "selectMonitor": "选择监控项",
+      "backToList": "返回监控列表",
       "eventsStatus": "状态",
       "eventsTime": "时间",
       "eventsLocation": "节点位置",

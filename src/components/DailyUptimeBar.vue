@@ -73,7 +73,7 @@ const hovered = computed(() =>
   <div class="relative select-none">
     <div
       v-if="hovered"
-      class="pointer-events-none absolute -top-14 left-1/2 z-30 w-max -translate-x-1/2 rounded-xl bg-slate-900 px-3 py-1.5 text-xs text-white shadow-xl dark:bg-slate-800 dark:ring-1 dark:ring-white/15"
+      class="pointer-events-none absolute -top-14 left-1/2 z-30 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-slate-900 px-3 py-1.5 text-xs text-white shadow-xl dark:bg-slate-800 dark:ring-1 dark:ring-white/15"
     >
       <div class="tabular-nums font-semibold">
         {{ hovered.day }}
@@ -92,11 +92,12 @@ const hovered = computed(() =>
       <div
         v-for="(slot, idx) in slots"
         :key="slot.day"
-        class="flex-1 rounded-[2px] transition-transform duration-100 hover:scale-y-115"
+        class="flex-1 cursor-pointer rounded-[2px] transition-transform duration-100 hover:scale-y-115"
         :class="slot.total === 0 ? 'bg-slate-200/75 dark:bg-white/[0.07]' : ''"
         :style="slot.total > 0 ? { backgroundColor: slot.color } : undefined"
         @mouseenter="hoveredIdx = idx"
         @mouseleave="hoveredIdx = null"
+        @click.stop="hoveredIdx = hoveredIdx === idx ? null : idx"
       />
     </div>
 

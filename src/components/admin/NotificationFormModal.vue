@@ -280,9 +280,9 @@ async function handleSave() {
           <NCheckbox v-model:checked="isDefault">{{ t('admin.notificationForm.autoEnableNew') }}</NCheckbox>
         </div>
 
-        <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
-          {{ t('admin.notificationForm.availableSecrets') }}
-          <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1" :bordered="false">
+        <div v-if="secretKeys.length > 0" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+          <span>{{ t('admin.notificationForm.availableSecrets') }}</span>
+          <NTag v-for="k in secretKeys" :key="k" size="small" :bordered="false">
             ${{ '{' + k + '}' }}
           </NTag>
         </div>

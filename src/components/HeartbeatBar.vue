@@ -44,7 +44,7 @@ function statusLabel(st: number): string {
     <!-- Rich floating tooltip (full mode only) -->
     <div
       v-if="!compact && hoveredItem"
-      class="pointer-events-none absolute -top-16 left-1/2 z-30 w-max max-w-xs -translate-x-1/2 rounded-xl bg-slate-900 px-3 py-2 text-xs text-white shadow-xl dark:bg-slate-800 dark:ring-1 dark:ring-white/15"
+      class="pointer-events-none absolute -top-16 left-1/2 z-30 w-max max-w-[min(20rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl bg-slate-900 px-3 py-2 text-xs text-white shadow-xl dark:bg-slate-800 dark:ring-1 dark:ring-white/15"
     >
       <div class="flex items-center justify-between gap-3 font-semibold">
         <span>{{ statusLabel(hoveredItem.status) }}</span>
@@ -75,6 +75,7 @@ function statusLabel(st: number): string {
         :style="hb ? { backgroundColor: getStatusBarColor(hb.status) } : undefined"
         @mouseenter="!compact && hb ? (hoveredIdx = idx) : null"
         @mouseleave="hoveredIdx = null"
+        @click.stop="!compact && hb ? (hoveredIdx = hoveredIdx === idx ? null : idx) : null"
       />
     </div>
   </div>

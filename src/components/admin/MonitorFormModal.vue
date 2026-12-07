@@ -407,7 +407,7 @@ async function copyPushUrl() {
       :native-scrollbar="false"
     >
       <NForm label-placement="top" size="small" :show-feedback="false" class="monitor-form" @submit.prevent>
-        <NTabs v-model:value="activeTab" type="line" animated>
+        <NTabs v-model:value="activeTab" type="line" size="small" animated>
           <!-- Basic & Schedule -->
           <NTabPane name="basic" :tab="t('admin.monitorForm.tabBasic')">
             <div class="space-y-4 pt-1">
@@ -530,12 +530,25 @@ async function copyPushUrl() {
                   </div>
                   <p class="mb-2 text-[11px] text-slate-400">{{ t('admin.monitorForm.customHeadersHint') }}</p>
                   <div v-if="headerRows.length > 0" class="space-y-2">
-                    <div v-for="(row, idx) in headerRows" :key="idx" class="flex items-center gap-2">
-                      <NInput v-model:value="row.key" :placeholder="t('admin.monitorForm.headerKeyPlaceholder')" />
-                      <NInput v-model:value="row.value" :placeholder="t('admin.monitorForm.headerValuePlaceholder')" />
-                      <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="headerRows.splice(idx, 1)">
-                        <Trash2 class="h-4 w-4" />
-                      </NButton>
+                    <div
+                      v-for="(row, idx) in headerRows"
+                      :key="idx"
+                      class="flex flex-col gap-2 rounded-lg border border-slate-200/70 p-2 sm:flex-row sm:items-center sm:border-0 sm:p-0 dark:border-white/10"
+                    >
+                      <div class="flex items-center gap-2 sm:flex-1">
+                        <NInput v-model:value="row.key" class="flex-1" :placeholder="t('admin.monitorForm.headerKeyPlaceholder')" />
+                        <span class="sm:hidden">
+                          <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="headerRows.splice(idx, 1)">
+                            <Trash2 class="h-4 w-4" />
+                          </NButton>
+                        </span>
+                      </div>
+                      <NInput v-model:value="row.value" class="sm:flex-1" :placeholder="t('admin.monitorForm.headerValuePlaceholder')" />
+                      <span class="hidden sm:inline-flex">
+                        <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="headerRows.splice(idx, 1)">
+                          <Trash2 class="h-4 w-4" />
+                        </NButton>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -589,9 +602,9 @@ async function copyPushUrl() {
                 {{ t('admin.monitorForm.noAdvanced') }}
               </p>
 
-              <div v-if="secretKeys.length > 0" class="text-[11px] text-slate-400">
-                {{ t('admin.monitorForm.availableSecrets') }}
-                <NTag v-for="k in secretKeys" :key="k" size="small" class="ml-1" :bordered="false">
+              <div v-if="secretKeys.length > 0" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                <span>{{ t('admin.monitorForm.availableSecrets') }}</span>
+                <NTag v-for="k in secretKeys" :key="k" size="small" :bordered="false">
                   ${{ '{' + k + '}' }}
                 </NTag>
               </div>
@@ -634,7 +647,7 @@ async function copyPushUrl() {
           <div class="flex items-start gap-2.5 text-xs">
             <CheckCircle2 v-if="testResult.up" class="mt-0.5 h-4 w-4 shrink-0" />
             <AlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-            <div class="min-w-0">
+            <div class="min-w-0 break-words">
               <div class="font-semibold">
                 {{
                   testResult.up

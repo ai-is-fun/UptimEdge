@@ -196,7 +196,7 @@ async function handleSave() {
     @close="emit('close')"
   >
     <NForm label-placement="top" size="small" :show-feedback="false" @submit.prevent>
-      <NTabs v-model:value="activeTab" type="line" animated>
+      <NTabs v-model:value="activeTab" type="line" size="small" animated>
         <NTabPane name="basic" :tab="t('admin.statusPageForm.tabBasic')">
           <div class="space-y-4 pt-1">
             <div class="grid gap-3 sm:grid-cols-2">
@@ -243,7 +243,7 @@ async function handleSave() {
             </div>
             <div
               v-if="availableMonitorGroups.length > 0"
-              class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+              class="flex flex-col gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5 sm:flex-row sm:items-center dark:border-white/10 dark:bg-white/[0.03]"
             >
               <div class="min-w-0 flex-1">
                 <NSelect
@@ -299,13 +299,28 @@ async function handleSave() {
                 </NButton>
               </div>
               <div class="space-y-2">
-                <div v-for="(l, li) in links" :key="li" class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                  <NInput v-model:value="l.label" class="sm:!w-40" :placeholder="t('admin.statusPageForm.linkLabelPlaceholder')" />
+                <div
+                  v-for="(l, li) in links"
+                  :key="li"
+                  class="flex flex-col gap-2 rounded-lg border border-slate-200/70 p-2.5 sm:flex-row sm:items-center sm:border-0 sm:p-0 dark:border-white/10"
+                >
+                  <div class="flex items-center gap-2">
+                    <NInput v-model:value="l.label" class="flex-1 sm:!w-40 sm:flex-none" :placeholder="t('admin.statusPageForm.linkLabelPlaceholder')" />
+                    <span class="sm:hidden">
+                      <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="links.splice(li, 1)">
+                        <Trash2 class="h-4 w-4" />
+                      </NButton>
+                    </span>
+                  </div>
                   <NInput v-model:value="l.url" class="min-w-0 flex-1" :placeholder="t('admin.statusPageForm.linkUrlPlaceholder')" />
-                  <NCheckbox v-model:checked="l.highlight">{{ t('admin.statusPageForm.linkHighlight') }}</NCheckbox>
-                  <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="links.splice(li, 1)">
-                    <Trash2 class="h-4 w-4" />
-                  </NButton>
+                  <div class="flex items-center justify-between gap-2 sm:shrink-0">
+                    <NCheckbox v-model:checked="l.highlight">{{ t('admin.statusPageForm.linkHighlight') }}</NCheckbox>
+                    <span class="hidden sm:inline-flex">
+                      <NButton size="small" quaternary type="error" :aria-label="t('admin.delete')" @click="links.splice(li, 1)">
+                        <Trash2 class="h-4 w-4" />
+                      </NButton>
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

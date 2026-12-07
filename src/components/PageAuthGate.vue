@@ -43,8 +43,8 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4">
-    <div class="surface-card w-full rounded-2xl p-7">
+  <div class="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-3 sm:px-4">
+    <div class="surface-card w-full rounded-2xl p-5 sm:p-7">
       <div
         class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200"
       >

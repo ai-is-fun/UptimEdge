@@ -323,7 +323,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
         <template v-if="payload.monitors.length === 0">
           <section
             v-if="activeMaintenances.length > 0 || upcomingMaintenances.length > 0"
-            class="mx-auto mt-6 max-w-5xl space-y-3 px-4"
+            class="mx-auto mt-6 max-w-5xl space-y-3 px-3 sm:px-4"
           >
             <MaintenanceCard
               v-for="m in activeMaintenances"
@@ -340,8 +340,8 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
             />
           </section>
 
-          <div class="mx-auto mt-14 max-w-lg px-4">
-            <div class="surface-card rounded-2xl px-6 py-10 text-center">
+          <div class="mx-auto mt-14 max-w-lg px-3 sm:px-4">
+            <div class="surface-card rounded-2xl px-5 py-8 text-center sm:px-6 sm:py-10">
               <div
                 class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
               >
@@ -359,8 +359,8 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 
         <template v-else>
           <!-- Hero Summary Banner -->
-          <section class="mx-auto mt-8 max-w-5xl px-4">
-            <div class="surface-card rounded-2xl px-6 py-7 text-center">
+          <section class="mx-auto mt-5 max-w-5xl px-3 sm:mt-8 sm:px-4">
+            <div class="surface-card rounded-2xl px-4 py-5 text-center sm:px-6 sm:py-7">
               <div
                 class="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl"
                 :class="{
@@ -377,7 +377,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                 <AlertCircle v-else class="h-8 w-8" />
               </div>
 
-              <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
+              <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
                 {{ heroTitle }}
               </h1>
 
@@ -442,7 +442,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
           </section>
 
           <!-- Monitors Section -->
-          <section class="mx-auto mt-6 max-w-5xl px-4">
+          <section class="mx-auto mt-6 max-w-5xl px-3 sm:px-4">
             <div v-if="displayGroups.length > 0" class="space-y-3.5">
               <div
                 v-for="group in displayGroups"
@@ -451,13 +451,13 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
               >
                 <button
                   type="button"
-                  class="flex w-full rounded-t-2xl cursor-pointer items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-white/[0.02]"
+                  class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-t-2xl px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5 sm:py-4 dark:hover:bg-white/[0.02]"
                   @click="toggleGroup(group.name)"
                 >
-                  <span class="font-semibold text-slate-900 dark:text-slate-100">{{
+                  <span class="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-slate-100">{{
                     group.name
                   }}</span>
-                  <div class="flex items-center gap-3">
+                  <div class="flex shrink-0 items-center gap-2 sm:gap-3">
                     <span
                       class="tabular-nums text-xs font-semibold"
                       :class="groupStatusClass(group.items)"
@@ -474,7 +474,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 
                 <div
                   v-show="expandedGroups.includes(group.name)"
-                  class="divide-y divide-slate-200/70 border-t border-slate-200/70 px-5 py-2 dark:divide-white/10 dark:border-white/10"
+                  class="divide-y divide-slate-200/70 border-t border-slate-200/70 px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10 dark:border-white/10"
                 >
                   <PublicMonitorCard
                     v-for="mon in group.items"
@@ -487,7 +487,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 
             <div
               v-else
-              class="surface-card divide-y divide-slate-200/70 rounded-2xl px-5 py-2 dark:divide-white/10"
+              class="surface-card divide-y divide-slate-200/70 rounded-2xl px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10"
             >
               <PublicMonitorCard
                 v-for="mon in payload.monitors"

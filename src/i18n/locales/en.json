@@ -216,6 +216,7 @@
       "everyInterval": "Every {interval}",
       "moreActions": "More Actions",
       "selectMonitor": "Select Monitor",
+      "backToList": "Back to Monitors",
       "eventsStatus": "Status",
       "eventsTime": "Time",
       "eventsLocation": "Location",

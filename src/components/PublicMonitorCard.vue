@@ -22,7 +22,7 @@ const expandedDetails = ref(false)
   <div class="py-4 first:pt-1 last:pb-1">
     <!-- Top row -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="flex min-w-0 flex-1 items-center gap-2">
         <StatusBadge :status="monitor.currentStatus" size="sm" />
 
         <a
@@ -40,7 +40,7 @@ const expandedDetails = ref(false)
         </span>
 
         <span
-          class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"
+          class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"
         >
           {{ monitor.type }}
         </span>
@@ -48,13 +48,13 @@ const expandedDetails = ref(false)
         <span
           v-if="monitor.description"
           :title="monitor.description"
-          class="cursor-help text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          class="shrink-0 cursor-help text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
         >
           <Info class="h-3.5 w-3.5" />
         </span>
       </div>
 
-      <div class="tabular-nums flex items-center gap-3 text-xs">
+      <div class="tabular-nums flex shrink-0 items-center gap-2 text-xs sm:gap-3">
         <span
           v-if="monitor.latestPing !== null && monitor.latestPing > 0"
           class="hidden rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 sm:inline-block dark:bg-white/[0.06] dark:text-slate-300"
@@ -113,10 +113,10 @@ const expandedDetails = ref(false)
     <!-- Expandable Latency Chart & 90-day Uptime History -->
     <div
       v-if="expandedDetails && !monitor.hideLatencyChart"
-      class="mt-4 space-y-4 rounded-xl bg-slate-50/70 p-4 dark:bg-white/[0.025]"
+      class="mt-3 space-y-4 rounded-xl bg-slate-50/70 p-3 sm:mt-4 sm:p-4 dark:bg-white/[0.025]"
     >
       <div v-if="monitor.heartbeats.some((h) => h.ping > 0)">
-        <div class="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span class="font-medium">{{ t('status.responseTimes') }}</span>
           <span v-if="monitor.avgPing24h !== null" class="tabular-nums">
             {{ t('status.avgPing') }}: {{ monitor.avgPing24h }}ms
@@ -126,7 +126,7 @@ const expandedDetails = ref(false)
       </div>
 
       <div v-if="monitor.dailyStats.length > 0">
-        <div class="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span class="font-medium">{{ t('status.dailyUptime90d') }}</span>
           <span v-if="monitor.uptime90d !== null" class="tabular-nums font-semibold" :style="{ color: getUptimeColor(monitor.uptime90d, true) }">
             {{ monitor.uptime90d }}%

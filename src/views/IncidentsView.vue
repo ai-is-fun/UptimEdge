@@ -112,7 +112,7 @@ const filtered = computed(() => {
         @unlocked="load"
       />
 
-      <section v-else class="mx-auto mt-8 max-w-5xl px-4">
+      <section v-else class="mx-auto mt-6 max-w-5xl px-3 sm:mt-8 sm:px-4">
         <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {{ t('incidents.title') }}
@@ -128,7 +128,7 @@ const filtered = computed(() => {
 
         <div v-if="loading" class="surface-card h-44 animate-pulse rounded-2xl" />
 
-        <div v-else-if="filtered.length === 0" class="surface-card rounded-2xl p-10 text-center">
+        <div v-else-if="filtered.length === 0" class="surface-card rounded-2xl p-8 text-center sm:p-10">
           <div
             class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
           >
@@ -151,19 +151,27 @@ const filtered = computed(() => {
           />
         </div>
 
-        <div class="mt-6 flex items-center justify-between">
-          <button type="button" class="btn-secondary" @click="shiftMonth(-1)">
-            <ChevronLeft class="h-4 w-4" />
+        <div class="mt-6 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            class="btn-secondary whitespace-nowrap !px-2.5 !py-1.5 text-xs sm:!px-3.5 sm:!py-2 sm:text-sm"
+            @click="shiftMonth(-1)"
+          >
+            <ChevronLeft class="h-4 w-4 shrink-0" />
             <span>{{ t('incidents.prevMonth') }}</span>
           </button>
 
-          <span class="tabular-nums text-base font-semibold text-slate-800 dark:text-slate-200">
+          <span class="tabular-nums shrink-0 text-sm font-semibold text-slate-800 sm:text-base dark:text-slate-200">
             {{ selectedMonth }}
           </span>
 
-          <button type="button" class="btn-secondary" @click="shiftMonth(1)">
+          <button
+            type="button"
+            class="btn-secondary whitespace-nowrap !px-2.5 !py-1.5 text-xs sm:!px-3.5 sm:!py-2 sm:text-sm"
+            @click="shiftMonth(1)"
+          >
             <span>{{ t('incidents.nextMonth') }}</span>
-            <ChevronRight class="h-4 w-4" />
+            <ChevronRight class="h-4 w-4 shrink-0" />
           </button>
         </div>
       </section>

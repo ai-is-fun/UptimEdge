@@ -33,8 +33,8 @@ onMounted(() => {
 
     <main class="flex-1">
       <!-- Hero -->
-      <section class="mx-auto max-w-5xl px-4 pb-10 pt-12 sm:pt-16">
-        <div class="surface-card relative overflow-hidden rounded-2xl p-6 sm:p-10">
+      <section class="mx-auto max-w-5xl px-3 pb-8 pt-8 sm:px-4 sm:pb-10 sm:pt-16">
+        <div class="surface-card relative overflow-hidden rounded-2xl p-5 sm:p-10">
           <div class="inline-flex items-center gap-2 rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             <span>{{ t('landing.badge') }}</span>
@@ -79,10 +79,10 @@ onMounted(() => {
       <!-- Public Status Pages -->
       <section
         v-if="site.publicStatusPages.length > 0"
-        class="mx-auto max-w-5xl px-4 pb-10"
+        class="mx-auto max-w-5xl px-3 pb-10 sm:px-4"
         data-testid="landing-status-pages"
       >
-        <div class="mb-4 flex items-center justify-between gap-2">
+        <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 class="text-base font-bold text-slate-900 dark:text-slate-100">
             {{ t('landing.statusPagesTitle') }}
           </h2>
@@ -125,7 +125,7 @@ onMounted(() => {
       </section>
 
       <!-- Core Features -->
-      <section class="mx-auto max-w-5xl px-4 pb-10">
+      <section class="mx-auto max-w-5xl px-3 pb-10 sm:px-4">
         <div class="mb-4">
           <h2 class="text-base font-bold text-slate-900 dark:text-slate-100">
             {{ t('landing.featuresTitle') }}
@@ -136,7 +136,7 @@ onMounted(() => {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Activity class="h-4.5 w-4.5" />
             </div>
@@ -148,7 +148,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Globe class="h-4.5 w-4.5" />
             </div>
@@ -160,7 +160,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Layers class="h-4.5 w-4.5" />
             </div>
@@ -172,7 +172,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Bell class="h-4.5 w-4.5" />
             </div>
@@ -184,7 +184,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Zap class="h-4.5 w-4.5" />
             </div>
@@ -196,7 +196,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="surface-card rounded-2xl p-5">
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
             <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <Cloud class="h-4.5 w-4.5" />
             </div>
@@ -211,8 +211,8 @@ onMounted(() => {
       </section>
 
       <!-- Quick Start / Open Source -->
-      <section class="mx-auto max-w-5xl px-4 pb-6">
-        <div class="surface-card rounded-2xl p-6">
+      <section class="mx-auto max-w-5xl px-3 pb-6 sm:px-4">
+        <div class="surface-card rounded-2xl p-5 sm:p-6">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-bold text-slate-900 dark:text-slate-100">

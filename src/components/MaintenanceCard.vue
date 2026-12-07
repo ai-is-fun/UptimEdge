@@ -42,12 +42,12 @@ const affectedLabels = computed(() =>
 </script>
 
 <template>
-  <div class="rounded-xl border px-4 py-3.5 text-sm" :class="colorClasses">
+  <div class="rounded-xl border px-3.5 py-3 text-sm sm:px-4 sm:py-3.5" :class="colorClasses">
     <div class="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
-      <div class="flex items-start gap-2.5">
+      <div class="flex min-w-0 items-start gap-2.5">
         <CalendarClock v-if="upcoming" class="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
         <AlertTriangle v-else class="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
-        <h3 class="font-semibold">
+        <h3 class="min-w-0 break-words font-semibold">
           {{ upcoming ? t('maintenance.upcomingPrefix') : '' }}{{ maintenance.title }}
         </h3>
       </div>
@@ -72,7 +72,7 @@ const affectedLabels = computed(() =>
       </div>
     </div>
 
-    <p class="mt-2 whitespace-pre-line leading-relaxed opacity-90">
+    <p class="mt-2 whitespace-pre-line break-words leading-relaxed opacity-90">
       {{ maintenance.body }}
     </p>
 

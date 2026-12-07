@@ -25,7 +25,7 @@ const emit = defineEmits<{ close: [] }>()
     size="small"
     @update:show="(v: boolean) => !v && emit('close')"
   >
-    <div class="max-h-[68vh] overflow-y-auto pr-1">
+    <div class="max-h-[70dvh] overflow-y-auto overflow-x-hidden pr-1">
       <slot />
     </div>
     <template v-if="$slots.footer" #footer>
