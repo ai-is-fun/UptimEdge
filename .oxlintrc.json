@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "vue"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "unicorn/no-useless-fallback-in-spread": "warn"
+  },
+  "ignorePatterns": ["dist/**", "node_modules/**", ".wrangler/**", "src/utils/iata.ts"]
+}
