@@ -10,13 +10,13 @@ import {
   isPresetInterval,
   parseIntervalInput,
 } from '@shared/interval'
+import { useEscapeDismiss } from '@/composables/useEscapeDismiss'
 import { formatDuration } from '@/utils/time'
 
 const model = defineModel<number>({ required: true })
 const { t, locale } = useI18n()
 
-const isFocused = ref(false)
-const dropdownDismissed = ref(false)
+const intervalEscape = useEscapeDismiss('.interval-ac-menu')
 
 function formatIntervalInput(sec: number): string {
   if (!Number.isFinite(sec) || sec < MIN_INTERVAL_SEC) return ''
@@ -142,36 +142,17 @@ const errorMessage = computed(() => {
 })
 
 function onInputUpdate(v: string | null) {
-  dropdownDismissed.value = false
+  intervalEscape.dismissed.value = false
   const next = v ?? ''
   inputText.value = next
   const res = parseIntervalInput(next)
   model.value = res.ok ? res.value : 0
 }
 
-function onFocus() {
-  isFocused.value = true
-  dropdownDismissed.value = false
-}
-
 function onBlur() {
-  isFocused.value = false
-  dropdownDismissed.value = false
+  intervalEscape.onBlur()
   if (parseState.value.ok) {
     inputText.value = formatIntervalInput(parseState.value.value)
-  }
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (
-    e.key === 'Escape' &&
-    isFocused.value &&
-    !dropdownDismissed.value &&
-    document.querySelector('.interval-ac-menu')
-  ) {
-    e.stopPropagation()
-    e.preventDefault()
-    dropdownDismissed.value = true
   }
 }
 
@@ -190,11 +171,15 @@ watch(locale, () => {
 </script>
 
 <template>
-  <div class="space-y-1.5" @keydown="onKeydown" @mousedown="dropdownDismissed = false">
+  <div
+    class="space-y-1.5"
+    @keydown="intervalEscape.onKeydown"
+    @mousedown="intervalEscape.onMousedown"
+  >
     <NAutoComplete
       :value="inputText"
       :options="autoCompleteOptions"
-      :get-show="() => !dropdownDismissed && autoCompleteOptions.length > 0"
+      :get-show="() => !intervalEscape.dismissed.value && autoCompleteOptions.length > 0"
       :menu-props="{ class: 'interval-ac-menu' }"
       blur-after-select
       clearable
@@ -202,7 +187,7 @@ watch(locale, () => {
       :placeholder="t('interval.placeholder')"
       data-testid="interval-autocomplete"
       @update:value="onInputUpdate"
-      @focus="onFocus"
+      @focus="intervalEscape.onFocus"
       @blur="onBlur"
     >
       <template #suffix>
@@ -211,7 +196,8 @@ watch(locale, () => {
     </NAutoComplete>
     <p v-if="errorMessage" class="text-xs text-red-600 dark:text-red-400">{{ errorMessage }}</p>
     <p v-else class="text-[11px] text-slate-400">
-      {{ t('interval.every', { duration: formatDuration(model, locale) }) }} · {{ t('interval.cronHint') }}
+      {{ t('interval.every', { duration: formatDuration(model, locale) }) }} ·
+      {{ t('interval.cronHint') }}
     </p>
   </div>
 </template>

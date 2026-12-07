@@ -3,26 +3,28 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  CheckCircle2,
+  Activity,
   AlertCircle,
   AlertTriangle,
-  Clock,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Activity,
+  Clock,
 } from '@lucide/vue'
 import { NAlert, NButton, NCard, NEmpty, NSkeleton } from 'naive-ui'
-import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
 import { normalizeGroupKey, orderGroupKeys } from '@shared/sorting'
-import { formatDateTime } from '@/utils/time'
-import AppHeader from '@/components/AppHeader.vue'
+import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
+import { ApiError, fetchStatusPage, isStatusAuthError } from '@/api'
 import AppFooter from '@/components/AppFooter.vue'
-import PageAuthGate from '@/components/PageAuthGate.vue'
+import AppHeader from '@/components/AppHeader.vue'
 import MaintenanceCard from '@/components/MaintenanceCard.vue'
+import PageAuthGate from '@/components/PageAuthGate.vue'
 import PublicMonitorCard from '@/components/PublicMonitorCard.vue'
+import RelativeTimeTicker from '@/components/RelativeTimeTicker.vue'
+import { sanitizeSafeUrl } from '@/utils/sanitize'
 
 const route = useRoute()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 const slug = computed(() => (route.params.slug ? String(route.params.slug) : ''))
 
@@ -33,29 +35,34 @@ const errorMsg = ref('')
 const authLocked = ref<{ slug: string; title: string } | null>(null)
 const payload = ref<PublicStatusPageResponse | null>(null)
 
-const currentSec = ref(Math.floor(Date.now() / 1000))
+const nowSec = ref(Math.floor(Date.now() / 1000))
 const expandUpcoming = ref(false)
 const hashMonitorId = ref(window.location.hash.replace(/^#/, ''))
 
 let etag: string | null = null
-let tickTimer: ReturnType<typeof setInterval> | null = null
-let lastRefreshMs = Date.now()
+let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 const STORAGE_KEY = 'ue_expanded_groups'
 const expandedGroups = ref<string[]>([])
+const groupsInitialized = ref(false)
+
+function setDocumentFavicon(url: string) {
+  const link = document.querySelector<HTMLLinkElement>("link[rel~='icon']")
+  if (link) link.href = url
+}
 
 function initExpandedGroups(names: string[]) {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
+      if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) {
         expandedGroups.value = parsed
         return
       }
     }
   } catch {
-    // ignore
+    // ignore storage errors
   }
   expandedGroups.value = [...names]
 }
@@ -69,61 +76,52 @@ function toggleGroup(name: string) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(expandedGroups.value))
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
-async function fetchStatusPage(options: { silent?: boolean; force?: boolean } = {}) {
+async function loadStatusPage(options: { silent?: boolean; force?: boolean } = {}) {
   if (options.silent) refreshing.value = true
   else loading.value = true
   errorMsg.value = ''
   notFound.value = false
 
   try {
-    const endpoint = slug.value ? `/api/status/${encodeURIComponent(slug.value)}` : '/api/status'
-    const headers: Record<string, string> = { 'X-UptimEdge-UI': '1' }
-    if (etag && !options.force) headers['If-None-Match'] = etag
-
-    const resp = await fetch(endpoint, { headers, credentials: 'same-origin' })
-    if (resp.status === 304) return
-
-    if (resp.status === 401) {
-      const data = (await resp.json().catch(() => ({}))) as { slug?: string; title?: string }
-      payload.value = null
-      authLocked.value = { slug: data.slug || slug.value || 'default', title: data.title || 'UptimEdge' }
-      document.title = 'UptimEdge'
+    const result = await fetchStatusPage(slug.value || undefined, {
+      etag: options.force ? undefined : etag || undefined,
+    })
+    if (result.notModified) {
+      if (result.etag) etag = result.etag
       return
     }
 
-    if (resp.status === 404) {
+    etag = result.etag || null
+    authLocked.value = null
+    payload.value = result.data
+    nowSec.value = Math.floor(Date.now() / 1000)
+
+    document.title = result.data.page.title || 'UptimEdge'
+    setDocumentFavicon(sanitizeSafeUrl(result.data.page.faviconUrl) || '/favicon.svg')
+  } catch (err: unknown) {
+    if (isStatusAuthError(err)) {
+      payload.value = null
+      authLocked.value = {
+        slug: err.body.slug || slug.value || 'default',
+        title: err.body.title || 'UptimEdge',
+      }
+      document.title = 'UptimEdge'
+      setDocumentFavicon('/favicon.svg')
+      return
+    }
+    if (err instanceof ApiError && err.status === 404) {
       authLocked.value = null
       notFound.value = true
       payload.value = null
       document.title = 'UptimEdge'
+      setDocumentFavicon('/favicon.svg')
       return
     }
-
-    if (!resp.ok) {
-      const data = (await resp.json().catch(() => ({}))) as { error?: string }
-      throw new Error(data.error || `HTTP ${resp.status}`)
-    }
-
-    etag = resp.headers.get('etag')
-    const data = (await resp.json()) as PublicStatusPageResponse
-    authLocked.value = null
-    payload.value = data
-
-    document.title = data.page.title || 'UptimEdge'
-    if (data.page.faviconUrl) {
-      const link = document.querySelector<HTMLLinkElement>("link[rel~='icon']")
-      if (link) link.href = data.page.faviconUrl
-    }
-
-    if (data.page.groups.length > 0 && expandedGroups.value.length === 0) {
-      initExpandedGroups(data.page.groups.map((g) => g.name))
-    }
-  } catch (e: unknown) {
-    errorMsg.value = e instanceof Error ? e.message : String(e)
+    errorMsg.value = err instanceof Error ? err.message : String(err)
   } finally {
     loading.value = false
     refreshing.value = false
@@ -136,29 +134,29 @@ function onHashChange() {
 
 onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
-  fetchStatusPage({ force: true })
-  tickTimer = setInterval(() => {
-    currentSec.value = Math.floor(Date.now() / 1000)
-    if (
-      document.visibilityState === 'visible' &&
-      !authLocked.value &&
-      Date.now() - lastRefreshMs >= 30_000
-    ) {
-      lastRefreshMs = Date.now()
-      fetchStatusPage({ silent: true })
+  void loadStatusPage({ force: true })
+  refreshTimer = setInterval(() => {
+    nowSec.value = Math.floor(Date.now() / 1000)
+    if (document.visibilityState === 'visible' && !authLocked.value) {
+      void loadStatusPage({ silent: true })
     }
-  }, 1000)
+  }, 30_000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange)
-  if (tickTimer) clearInterval(tickTimer)
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+  setDocumentFavicon('/favicon.svg')
 })
 
 watch(slug, () => {
   etag = null
   authLocked.value = null
-  fetchStatusPage({ force: true })
+  groupsInitialized.value = false
+  void loadStatusPage({ force: true })
 })
 
 const monitorMap = computed(() => {
@@ -174,7 +172,7 @@ const monitorNameMap = computed(() => {
 })
 
 const embeddedMonitor = computed(() =>
-  hashMonitorId.value ? monitorMap.value.get(hashMonitorId.value) ?? null : null
+  hashMonitorId.value ? (monitorMap.value.get(hashMonitorId.value) ?? null) : null
 )
 
 const heroKind = computed<'empty' | 'up' | 'partial' | 'down' | 'maintenance'>(() => {
@@ -198,14 +196,14 @@ const heroTitle = computed(() => {
 })
 
 const activeMaintenances = computed(() => {
-  const now = currentSec.value
+  const now = nowSec.value
   return (payload.value?.maintenances ?? []).filter(
     (m) => m.startAt <= now && (m.endAt === null || m.endAt >= now)
   )
 })
 
 const upcomingMaintenances = computed(() => {
-  const now = currentSec.value
+  const now = nowSec.value
   return (payload.value?.maintenances ?? []).filter((m) => m.startAt > now)
 })
 
@@ -240,18 +238,25 @@ const displayGroups = computed(() => {
       payload.value?.groupOrder,
       payload.value?.pinnedGroups
     )
-    const groups = orderedKeys.map((key) => ({
+    return orderedKeys.map((key) => ({
       name: key || t('status.defaultGroupServices'),
       items: map.get(key) ?? [],
     }))
-    if (expandedGroups.value.length === 0) {
-      initExpandedGroups(groups.map((g) => g.name))
-    }
-    return groups
   }
 
   return []
 })
+
+watch(
+  displayGroups,
+  (groups) => {
+    if (!groupsInitialized.value && groups.length > 0) {
+      initExpandedGroups(groups.map((g) => g.name))
+      groupsInitialized.value = true
+    }
+  },
+  { immediate: true }
+)
 
 function groupOperationalCount(items: PublicMonitorInfo[]): number {
   return items.filter((m) => m.currentStatus === STATUS.UP).length
@@ -289,7 +294,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
       :incidents-to="slug ? `/s/${slug}/incidents` : '/incidents'"
       :refreshing="refreshing"
       :show-refresh="!authLocked && Boolean(payload)"
-      @refresh="fetchStatusPage({ silent: true, force: true })"
+      @refresh="loadStatusPage({ silent: true, force: true })"
     />
 
     <main class="flex-1">
@@ -297,7 +302,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
         v-if="authLocked"
         :slug="authLocked.slug"
         :title="authLocked.title"
-        @unlocked="fetchStatusPage({ force: true })"
+        @unlocked="loadStatusPage({ force: true })"
       />
 
       <div v-else-if="loading" class="mx-auto mt-10 max-w-5xl space-y-4 px-3 sm:px-4">
@@ -391,7 +396,9 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                   <AlertCircle v-else class="h-8 w-8" />
                 </div>
 
-                <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
+                <h1
+                  class="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50"
+                >
                   {{ heroTitle }}
                 </h1>
 
@@ -402,25 +409,13 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                   {{ payload.page.description }}
                 </p>
 
-                <p
+                <RelativeTimeTicker
                   v-if="payload.summary.lastCheckedAt > 0"
-                  class="tabular-nums mt-2.5 text-xs font-medium text-slate-400 dark:text-slate-500"
-                >
-                  {{
-                    t('status.lastUpdated', {
-                      date: formatDateTime(payload.summary.lastCheckedAt, locale),
-                      seconds: Math.max(0, currentSec - payload.summary.lastCheckedAt),
-                    })
-                  }}
-                </p>
+                  :timestamp="payload.summary.lastCheckedAt"
+                />
 
                 <div v-if="upcomingMaintenances.length > 0" class="mt-3">
-                  <NButton
-                    size="tiny"
-                    secondary
-                    round
-                    @click="expandUpcoming = !expandUpcoming"
-                  >
+                  <NButton size="tiny" secondary round @click="expandUpcoming = !expandUpcoming">
                     <span>
                       {{
                         t(
@@ -469,12 +464,15 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                 <button
                   type="button"
                   class="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5 sm:py-4 dark:hover:bg-white/[0.02]"
-                  :class="expandedGroups.includes(group.name) ? 'rounded-t-[14px]' : 'rounded-[14px]'"
+                  :class="
+                    expandedGroups.includes(group.name) ? 'rounded-t-[14px]' : 'rounded-[14px]'
+                  "
                   @click="toggleGroup(group.name)"
                 >
-                  <span class="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-slate-100">{{
-                    group.name
-                  }}</span>
+                  <span
+                    class="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-slate-100"
+                    >{{ group.name }}</span
+                  >
                   <div class="flex shrink-0 items-center gap-2 sm:gap-3">
                     <span
                       class="tabular-nums text-xs font-semibold"
@@ -494,26 +492,16 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                   v-show="expandedGroups.includes(group.name)"
                   class="divide-y divide-slate-200/70 border-t border-slate-200/70 px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10 dark:border-white/10"
                 >
-                  <PublicMonitorCard
-                    v-for="mon in group.items"
-                    :key="mon.id"
-                    :monitor="mon"
-                  />
+                  <PublicMonitorCard v-for="mon in group.items" :key="mon.id" :monitor="mon" />
                 </div>
               </NCard>
             </div>
 
-            <NCard
-              v-else
-              :bordered="true"
-              content-style="padding: 0"
-            >
-              <div class="divide-y divide-slate-200/70 px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10">
-                <PublicMonitorCard
-                  v-for="mon in payload.monitors"
-                  :key="mon.id"
-                  :monitor="mon"
-                />
+            <NCard v-else :bordered="true" content-style="padding: 0">
+              <div
+                class="divide-y divide-slate-200/70 px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10"
+              >
+                <PublicMonitorCard v-for="mon in payload.monitors" :key="mon.id" :monitor="mon" />
               </div>
             </NCard>
           </section>

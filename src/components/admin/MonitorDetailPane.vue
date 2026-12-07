@@ -31,7 +31,7 @@ import {
 import { getUptimeColor } from '@shared/color'
 import type { AdminMonitorDetailResponse, MonitorRecord } from '@shared/types'
 import { formatDateTime, formatDuration } from '@/utils/time'
-import { codeToCountry } from '@/utils/iata'
+import { codeToCountry } from '@/utils/pop'
 import StatusBadge from '@/components/StatusBadge.vue'
 import HeartbeatBar from '@/components/HeartbeatBar.vue'
 import DailyUptimeBar from '@/components/DailyUptimeBar.vue'
@@ -79,7 +79,9 @@ function getBadgeMarkdown(monitorId: string): string {
   return `![Status](https://img.shields.io/endpoint?url=${endpoint})`
 }
 
-const eventColumns = computed<DataTableColumns<AdminMonitorDetailResponse['importantEvents'][number]>>(() => [
+const eventColumns = computed<
+  DataTableColumns<AdminMonitorDetailResponse['importantEvents'][number]>
+>(() => [
   {
     title: t('admin.monitors.eventsStatus'),
     key: 'status',
@@ -92,7 +94,12 @@ const eventColumns = computed<DataTableColumns<AdminMonitorDetailResponse['impor
     width: 190,
     render: (ev) => formatDateTime(ev.checkedAt, locale.value),
   },
-  { title: t('admin.monitors.eventsLocation'), key: 'location', width: 110, render: (ev) => ev.location || '—' },
+  {
+    title: t('admin.monitors.eventsLocation'),
+    key: 'location',
+    width: 110,
+    render: (ev) => ev.location || '—',
+  },
   { title: t('admin.monitors.eventsMessage'), key: 'msg', ellipsis: { tooltip: true } },
 ])
 
@@ -172,15 +179,31 @@ function onMoreAction(key: string) {
         <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2.5">
-              <h2 class="min-w-0 break-words text-lg font-bold sm:text-xl">{{ detail.monitor.name }}</h2>
+              <h2 class="min-w-0 break-words text-lg font-bold sm:text-xl">
+                {{ detail.monitor.name }}
+              </h2>
               <StatusBadge :status="detail.monitor.currentStatus" :active="detail.monitor.active" />
-              <NTag size="small" :bordered="false" class="font-mono uppercase">{{ detail.monitor.type }}</NTag>
+              <NTag size="small" :bordered="false" class="font-mono uppercase">{{
+                detail.monitor.type
+              }}</NTag>
             </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <span v-if="detail.monitor.target" class="break-all font-mono">{{ detail.monitor.target }}</span>
-              <span>{{ t('admin.monitors.intervalLabel', { interval: fmtInterval(detail.monitor.intervalSec) }) }}</span>
-              <span>{{ t('admin.monitors.retriesLabel', { count: detail.monitor.maxRetries }) }}</span>
-              <span v-if="detail.monitor.groupName">{{ t('admin.monitors.groupLabel', { group: detail.monitor.groupName }) }}</span>
+            <div
+              class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400"
+            >
+              <span v-if="detail.monitor.target" class="break-all font-mono">{{
+                detail.monitor.target
+              }}</span>
+              <span>{{
+                t('admin.monitors.intervalLabel', {
+                  interval: fmtInterval(detail.monitor.intervalSec),
+                })
+              }}</span>
+              <span>{{
+                t('admin.monitors.retriesLabel', { count: detail.monitor.maxRetries })
+              }}</span>
+              <span v-if="detail.monitor.groupName">{{
+                t('admin.monitors.groupLabel', { group: detail.monitor.groupName })
+              }}</span>
             </div>
           </div>
 
@@ -224,19 +247,38 @@ function onMoreAction(key: string) {
           </div>
         </div>
 
-        <div v-if="detail.monitor.type === 'push' && selectedPushUrl" class="mt-4 rounded-xl bg-slate-50 p-3.5 dark:bg-white/[0.04]">
-          <div class="text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.pushUrlHint') }}</div>
+        <div
+          v-if="detail.monitor.type === 'push' && selectedPushUrl"
+          class="mt-4 rounded-xl bg-slate-50 p-3.5 dark:bg-white/[0.04]"
+        >
+          <div class="text-xs font-medium text-slate-600 dark:text-slate-300">
+            {{ t('admin.pushUrlHint') }}
+          </div>
           <div class="mt-2 flex items-center gap-2">
             <NInput :value="selectedPushUrl" readonly size="small" />
-            <NButton size="small" secondary :aria-label="t('common.copy')" @click="emit('copy', selectedPushUrl)">
+            <NButton
+              size="small"
+              secondary
+              :aria-label="t('common.copy')"
+              @click="emit('copy', selectedPushUrl)"
+            >
               <Copy class="h-3.5 w-3.5" />
             </NButton>
           </div>
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3 text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
-          <span>ID: <code class="break-all font-mono">{{ detail.monitor.id }}</code></span>
-          <NButton text type="primary" size="tiny" @click="emit('copy', getBadgeMarkdown(detail.monitor.id))">
+        <div
+          class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3 text-xs text-slate-500 dark:border-white/10 dark:text-slate-400"
+        >
+          <span
+            >ID: <code class="break-all font-mono">{{ detail.monitor.id }}</code></span
+          >
+          <NButton
+            text
+            type="primary"
+            size="tiny"
+            @click="emit('copy', getBadgeMarkdown(detail.monitor.id))"
+          >
             <Copy class="mr-1 h-3 w-3" />
             {{ t('admin.monitors.copyBadge') }}
           </NButton>
@@ -246,31 +288,51 @@ function onMoreAction(key: string) {
       <!-- KPI cards -->
       <div class="tabular-nums grid grid-cols-2 gap-3 sm:grid-cols-4">
         <NCard size="small" :bordered="true">
-          <NStatistic :label="t('status.currentPing')" :value="detail.latestPing !== null ? `${detail.latestPing} ms` : '—'" />
-          <div v-if="detail.latestLocation" class="mt-0.5 truncate text-[11px] text-slate-400">{{ codeToCountry(detail.latestLocation) }}</div>
+          <NStatistic
+            :label="t('status.currentPing')"
+            :value="detail.latestPing !== null ? `${detail.latestPing} ms` : '—'"
+          />
+          <div v-if="detail.latestLocation" class="mt-0.5 truncate text-[11px] text-slate-400">
+            {{ codeToCountry(detail.latestLocation) }}
+          </div>
         </NCard>
         <NCard size="small" :bordered="true">
-          <NStatistic :label="t('status.avgPing')" :value="detail.avgPing24h !== null ? `${detail.avgPing24h} ms` : '—'" />
+          <NStatistic
+            :label="t('status.avgPing')"
+            :value="detail.avgPing24h !== null ? `${detail.avgPing24h} ms` : '—'"
+          />
           <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.last24h') }}</div>
         </NCard>
         <NCard size="small" :bordered="true">
           <NStatistic :label="t('admin.monitors.uptime24h')">
-            <span :style="{ color: getUptimeColor(detail.uptime24h, true) }">{{ pct(detail.uptime24h) }}</span>
+            <span :style="{ color: getUptimeColor(detail.uptime24h, true) }">{{
+              pct(detail.uptime24h)
+            }}</span>
           </NStatistic>
-          <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.uptime7d', { value: pct(detail.uptime7d) }) }}</div>
+          <div class="mt-0.5 text-[11px] text-slate-400">
+            {{ t('admin.monitors.uptime7d', { value: pct(detail.uptime7d) }) }}
+          </div>
         </NCard>
         <NCard size="small" :bordered="true">
           <NStatistic :label="t('admin.monitors.uptime30d90d')">
-            <span :style="{ color: getUptimeColor(detail.uptime30d, true) }">{{ pct(detail.uptime30d) }}</span>
+            <span :style="{ color: getUptimeColor(detail.uptime30d, true) }">{{
+              pct(detail.uptime30d)
+            }}</span>
           </NStatistic>
-          <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.uptime90d', { value: pct(detail.uptime90d) }) }}</div>
+          <div class="mt-0.5 text-[11px] text-slate-400">
+            {{ t('admin.monitors.uptime90d', { value: pct(detail.uptime90d) }) }}
+          </div>
         </NCard>
       </div>
 
       <NCard size="small" :bordered="true">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="font-semibold">{{ t('admin.monitors.recentHeartbeatsLast', { count: 60 }) }}</span>
-          <span class="tabular-nums text-slate-400">{{ t('admin.monitors.everyInterval', { interval: fmtInterval(detail.monitor.intervalSec) }) }}</span>
+          <span class="font-semibold">{{
+            t('admin.monitors.recentHeartbeatsLast', { count: 60 })
+          }}</span>
+          <span class="tabular-nums text-slate-400">{{
+            t('admin.monitors.everyInterval', { interval: fmtInterval(detail.monitor.intervalSec) })
+          }}</span>
         </div>
         <HeartbeatBar :heartbeats="detail.heartbeats" :slots="60" />
       </NCard>
@@ -279,7 +341,12 @@ function onMoreAction(key: string) {
         <div class="space-y-5">
           <div>
             <div class="mb-2 text-xs font-semibold">{{ t('status.responseTimes') }}</div>
-            <div v-if="!detail.heartbeats.some((h) => h.ping > 0)" class="py-8 text-center text-xs text-slate-400">{{ t('status.noHeartbeats') }}</div>
+            <div
+              v-if="!detail.heartbeats.some((h) => h.ping > 0)"
+              class="py-8 text-center text-xs text-slate-400"
+            >
+              {{ t('status.noHeartbeats') }}
+            </div>
             <LatencyChart v-else :heartbeats="detail.heartbeats" height-class="h-44" />
           </div>
           <div class="border-t border-slate-200/70 pt-4 dark:border-white/10">
@@ -289,8 +356,17 @@ function onMoreAction(key: string) {
         </div>
       </NCard>
 
-      <NCard size="small" :bordered="true" :title="t('admin.recentEvents')" content-style="padding: 0">
-        <NEmpty v-if="detail.importantEvents.length === 0" :description="t('admin.noEvents')" class="py-6" />
+      <NCard
+        size="small"
+        :bordered="true"
+        :title="t('admin.recentEvents')"
+        content-style="padding: 0"
+      >
+        <NEmpty
+          v-if="detail.importantEvents.length === 0"
+          :description="t('admin.noEvents')"
+          class="py-6"
+        />
         <NDataTable
           v-else
           size="small"

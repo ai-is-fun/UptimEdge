@@ -13,7 +13,7 @@ import {
 } from 'chart.js'
 import type { HeartbeatRecord } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
-import { codeToCountry } from '@/utils/iata'
+import { codeToCountry } from '@/utils/pop'
 import { formatDateTime, formatShortTime } from '@/utils/time'
 
 Chart.register(LinearScale, PointElement, LineElement, LineController, Tooltip, Filler)

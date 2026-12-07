@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -26,8 +26,16 @@
   }
 
   html {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-      Arial, 'Noto Sans SC', sans-serif;
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      Arial,
+      'Noto Sans SC',
+      sans-serif;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
@@ -46,112 +54,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.surface-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.dark .surface-card {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-}
-
-.input-base {
-  width: 100%;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.input-base:focus {
-  outline: none;
-  border-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 0.5rem;
-  background-color: #059669;
-  color: #ffffff;
-  font-weight: 500;
-  font-size: 0.875rem;
-  padding: 0.5rem 0.875rem;
-  transition: background-color 150ms ease, opacity 150ms ease;
-  cursor: pointer;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background-color: #047857;
-}
-
-.btn-primary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  font-weight: 500;
-  font-size: 0.875rem;
-  padding: 0.5rem 0.875rem;
-  transition: background-color 150ms ease, border-color 150ms ease;
-  cursor: pointer;
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background-color: var(--bg-subtle);
-}
-
-.btn-secondary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn-danger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 0.5rem;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  background-color: rgba(239, 68, 68, 0.08);
-  color: #dc2626;
-  font-weight: 500;
-  font-size: 0.875rem;
-  padding: 0.5rem 0.875rem;
-  transition: background-color 150ms ease;
-  cursor: pointer;
-}
-
-.dark .btn-danger {
-  color: #f87171;
-  background-color: rgba(239, 68, 68, 0.14);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background-color: rgba(239, 68, 68, 0.18);
-}
-
 /* Prevent fading-out Naive UI drawer masks/panels from swallowing immediate clicks after saving/closing */
 .n-drawer-mask.fade-in-transition-leave-active,
 .n-drawer.slide-in-from-right-transition-leave-active,
 .n-drawer.slide-in-from-left-transition-leave-active {
   pointer-events: none !important;
 }
-

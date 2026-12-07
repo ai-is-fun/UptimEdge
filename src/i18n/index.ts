@@ -13,7 +13,8 @@ export const SUPPORTED_LOCALES: ReadonlyArray<{
   { code: 'en', label: 'English', shortLabel: 'EN' },
 ]
 
-export const LOCALE_STORAGE_KEY = 'uf_locale'
+export const LOCALE_STORAGE_KEY = 'ue_locale'
+const LEGACY_LOCALE_STORAGE_KEY = 'uf_locale'
 
 function detectBrowserLocale(): SupportedLocale {
   if (typeof navigator !== 'undefined') {
@@ -44,7 +45,9 @@ export function normalizeLocale(
 function readStoredLocale(): string | null {
   if (typeof localStorage === 'undefined') return null
   try {
-    return localStorage.getItem(LOCALE_STORAGE_KEY)
+    return (
+      localStorage.getItem(LOCALE_STORAGE_KEY) ?? localStorage.getItem(LEGACY_LOCALE_STORAGE_KEY)
+    )
   } catch {
     return null
   }
@@ -54,6 +57,7 @@ function writeStoredLocale(code: SupportedLocale): void {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(LOCALE_STORAGE_KEY, code)
+    localStorage.removeItem(LEGACY_LOCALE_STORAGE_KEY)
   } catch {
     // Ignore storage errors (private mode / restricted environments)
   }

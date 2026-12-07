@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock, ArrowRight } from '@lucide/vue'
 import { NAlert, NButton, NCard, NInput } from 'naive-ui'
+import { unlockStatusPage } from '@/api'
 
 const props = defineProps<{
   slug: string
@@ -23,16 +24,7 @@ async function submit() {
   submitting.value = true
   errorMsg.value = ''
   try {
-    const resp = await fetch(`/api/status/${encodeURIComponent(props.slug)}/unlock`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ password: password.value }),
-    })
-    if (!resp.ok) {
-      errorMsg.value = t('auth.invalidPassword')
-      return
-    }
+    await unlockStatusPage(props.slug, password.value)
     password.value = ''
     emit('unlocked')
   } catch {
@@ -68,7 +60,13 @@ async function submit() {
           :status="errorMsg ? 'error' : undefined"
         />
         <NAlert v-if="errorMsg" type="error" :show-icon="false">{{ errorMsg }}</NAlert>
-        <NButton type="primary" attr-type="submit" block :loading="submitting" :disabled="!password">
+        <NButton
+          type="primary"
+          attr-type="submit"
+          block
+          :loading="submitting"
+          :disabled="!password"
+        >
           <template #icon><ArrowRight class="h-4 w-4" /></template>
           {{ t('auth.unlock') }}
         </NButton>

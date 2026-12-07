@@ -65,7 +65,7 @@ const slots = computed<DaySlot[]>(() => {
 })
 
 const hovered = computed(() =>
-  hoveredIdx.value !== null ? slots.value[hoveredIdx.value] ?? null : null
+  hoveredIdx.value !== null ? (slots.value[hoveredIdx.value] ?? null) : null
 )
 </script>
 
@@ -84,7 +84,9 @@ const hovered = computed(() =>
       </div>
       <div v-if="hovered.total > 0" class="tabular-nums text-[11px] text-slate-300">
         {{ t('status.daySummary', { up: hovered.up, down: hovered.down }) }}
-        <span v-if="hovered.avgPing !== null"> · {{ t('status.dayAvgPing', { ping: hovered.avgPing }) }}</span>
+        <span v-if="hovered.avgPing !== null">
+          · {{ t('status.dayAvgPing', { ping: hovered.avgPing }) }}</span
+        >
       </div>
     </div>
 
@@ -101,7 +103,9 @@ const hovered = computed(() =>
       />
     </div>
 
-    <div class="mt-1 flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
+    <div
+      class="mt-1 flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500"
+    >
       <span>{{ t('status.daysAgo', { days }) }}</span>
       <span>{{ t('status.today') }}</span>
     </div>

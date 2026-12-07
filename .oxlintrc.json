@@ -4,8 +4,5 @@
   "categories": {
     "correctness": "error"
   },
-  "rules": {
-    "unicorn/no-useless-fallback-in-spread": "warn"
-  },
-  "ignorePatterns": ["dist/**", "node_modules/**", ".wrangler/**", "src/utils/iata.ts"]
+  "ignorePatterns": ["dist/**", "node_modules/**", ".wrangler/**"]
 }

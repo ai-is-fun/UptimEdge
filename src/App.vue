@@ -2,13 +2,7 @@
 import { computed, watchEffect } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import {
-  NConfigProvider,
-  darkTheme,
-  enUS,
-  zhCN,
-  type GlobalThemeOverrides,
-} from 'naive-ui'
+import { NConfigProvider, darkTheme, enUS, zhCN, type GlobalThemeOverrides } from 'naive-ui'
 import { useTheme } from '@/composables/useTheme'
 
 const route = useRoute()
@@ -54,8 +48,12 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => ({
 
 // Status pages set their own title once loaded; other routes get a localized one.
 watchEffect(() => {
-  if (route.name === 'incidents') document.title = t('meta.incidents')
-  else if (route.name === 'admin') document.title = t('meta.admin')
+  const name = String(route.name ?? '')
+  if (name === 'incidents' || name === 'status-incidents') {
+    document.title = t('meta.incidents')
+  } else if (name.startsWith('admin')) {
+    document.title = t('meta.admin')
+  }
 })
 </script>
 
