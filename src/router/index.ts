@@ -20,6 +20,16 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     {
+      path: '/s',
+      name: 'status-default',
+      component: () => import('@/views/StatusPageView.vue'),
+    },
+    {
+      path: '/s/incidents',
+      name: 'status-default-incidents',
+      component: () => import('@/views/IncidentsView.vue'),
+    },
+    {
       path: '/s/:slug',
       name: 'status-short',
       component: () => import('@/views/StatusPageView.vue'),

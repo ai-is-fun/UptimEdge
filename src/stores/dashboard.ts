@@ -107,9 +107,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
 
   const publicStatusPageUrl = computed(() => {
     if (settings.value.homePageMode === 'status') return '/'
-    const def = statusPages.value.find((s) => s.isDefault)
-    const slug = def?.slug || settings.value.defaultStatusPageSlug || 'default'
-    return `/s/${slug}`
+    return '/s'
   })
 
   async function loadDashboard(

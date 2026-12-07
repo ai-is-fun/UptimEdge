@@ -116,8 +116,8 @@ const filtered = computed(() => {
       :title="payload?.page.title || 'UptimEdge'"
       :logo-url="payload?.page.logoUrl"
       :links="payload?.page.links"
-      :home-to="slug ? `/s/${slug}` : '/'"
-      :incidents-to="slug ? `/s/${slug}/incidents` : '/incidents'"
+      :home-to="slug ? `/s/${slug}` : route.path.startsWith('/s') ? '/s' : '/'"
+      :incidents-to="slug ? `/s/${slug}/incidents` : route.path.startsWith('/s') ? '/s/incidents' : '/incidents'"
     />
 
     <main class="flex-1">

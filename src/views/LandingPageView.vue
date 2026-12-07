@@ -81,7 +81,7 @@ onMounted(() => {
 
               <RouterLink
                 v-if="site.defaultStatusPageSlug"
-                :to="`/s/${site.defaultStatusPageSlug}`"
+                to="/s"
                 custom
                 v-slot="{ href, navigate }"
               >
