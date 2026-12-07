@@ -454,7 +454,7 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 
           <!-- Monitors Section -->
           <section class="mx-auto mt-6 max-w-5xl px-3 sm:px-4">
-            <div v-if="displayGroups.length > 0" class="space-y-3.5">
+            <div v-if="displayGroups.length > 1" class="space-y-3.5">
               <NCard
                 v-for="group in displayGroups"
                 :key="group.name"
