@@ -2,6 +2,7 @@ import { clampIntervalSec } from '@shared/interval'
 import {
   STATUS,
   type FullBackupPayload,
+  type MonitorConfigExtra,
   type MonitorType,
   type NotificationChannelConfig,
 } from '@shared/types'
@@ -35,6 +36,18 @@ function redactChannelConfig(config: NotificationChannelConfig): NotificationCha
   return out
 }
 
+function redactMonitorConfig(config: MonitorConfigExtra): MonitorConfigExtra {
+  const out: MonitorConfigExtra = { ...config }
+  if (out.headers && typeof out.headers === 'object') {
+    const cleanHeaders: Record<string, string> = {}
+    for (const [k, v] of Object.entries(out.headers)) {
+      cleanHeaders[k] = redactSecretValue(String(v))
+    }
+    out.headers = cleanHeaders
+  }
+  return out
+}
+
 export async function exportFullBackup(
   d1: D1Database,
   options: { includeSecrets?: boolean } = {}
@@ -58,6 +71,14 @@ export async function exportFullBackup(
         },
       }
 
+  const monitors = includeSecrets
+    ? rawMonitors
+    : rawMonitors.map((m) => ({
+        ...m,
+        pushToken: m.pushToken ? '' : null,
+        config: redactMonitorConfig(m.config),
+      }))
+
   const notificationChannels = includeSecrets
     ? rawChannels
     : rawChannels.map((ch) => ({
@@ -77,7 +98,7 @@ export async function exportFullBackup(
     exportedAt: new Date().toISOString(),
     redacted: !includeSecrets,
     settings,
-    monitors: rawMonitors,
+    monitors,
     notificationChannels,
     statusPages,
     maintenances,
@@ -221,7 +242,15 @@ export async function importFullBackup(
       const sortOrder =
         mon.sortOrder !== undefined ? mon.sortOrder : (existing?.sortOrder ?? nextSortOrder++)
       const target = (mon.target ?? '').trim()
-      const configJson = JSON.stringify(mon.config ?? {})
+      const mergedConfig: MonitorConfigExtra = { ...mon.config }
+      if (isRedacted && existing?.config.headers && mergedConfig.headers) {
+        const restoredHeaders: Record<string, string> = {}
+        for (const [k, v] of Object.entries(mergedConfig.headers)) {
+          restoredHeaders[k] = v || existing.config.headers[k] || ''
+        }
+        mergedConfig.headers = restoredHeaders
+      }
+      const configJson = JSON.stringify(mergedConfig)
 
       if (existing) {
         statements.push(

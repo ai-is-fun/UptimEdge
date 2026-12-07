@@ -334,7 +334,20 @@ describe('worker/db baseline & migrations', () => {
       groupName: 'Core',
       target: 'https://api.example.com',
       intervalSec: 300,
+      config: {
+        headers: {
+          Authorization: 'Bearer raw-api-token',
+          'X-Ref': '${API_SECRET}',
+        },
+      },
       notificationChannelIds: [tgPlain.id],
+    })
+    const pushMon = await upsertMonitor(db, {
+      id: 'push-job',
+      name: 'Push Job',
+      type: 'push',
+      groupName: 'Core',
+      intervalSec: 300,
     })
 
     await upsertStatusPage(db, {
@@ -378,7 +391,7 @@ describe('worker/db baseline & migrations', () => {
     expect(activeIds.has(mon.id)).toBe(true)
     expect((await listMaintenances(db, 'default')).map((m) => m.id)).toEqual(['mnt-active'])
 
-    // Default export redacts plaintext passwords while preserving ${SECRET} references
+    // Default export redacts plaintext passwords, push tokens, and inline headers while keeping ${SECRET} references
     const redactedBackup = await exportFullBackup(db)
     expect(redactedBackup.redacted).toBe(true)
     expect(redactedBackup.settings.webdav.password).toBe('')
@@ -389,16 +402,31 @@ describe('worker/db baseline & migrations', () => {
     expect(
       redactedBackup.notificationChannels.find((c) => c.id === 'ch-secret-ref')?.config.botToken
     ).toBe('${TG_BOT_TOKEN}')
+    expect(redactedBackup.monitors.find((m) => m.id === 'push-job')?.pushToken).toBe('')
+    expect(
+      redactedBackup.monitors.find((m) => m.id === 'core-api')?.config.headers?.Authorization
+    ).toBe('')
+    expect(
+      redactedBackup.monitors.find((m) => m.id === 'core-api')?.config.headers?.['X-Ref']
+    ).toBe('${API_SECRET}')
 
-    // Importing redacted backup back into existing DB preserves existing secrets
+    // Importing redacted backup back into existing DB preserves existing secrets & push tokens
     await importFullBackup(db, redactedBackup)
     expect((await getGlobalSettings(db)).webdav.password).toBe('plain-webdav-password')
     expect((await getDefaultStatusPage(db))?.password).toBe('page-secret-password')
+    expect((await getMonitorById(db, 'push-job'))?.pushToken).toBe(pushMon.pushToken)
+    expect((await getMonitorById(db, 'core-api'))?.config.headers?.Authorization).toBe(
+      'Bearer raw-api-token'
+    )
 
-    // Full export with includeSecrets keeps plaintext passwords for lossless disaster recovery
+    // Full export with includeSecrets keeps plaintext secrets and push tokens for lossless disaster recovery
     const fullBackup = await exportFullBackup(db, { includeSecrets: true })
     expect(fullBackup.redacted).toBe(false)
     expect(fullBackup.settings.webdav.password).toBe('plain-webdav-password')
+    expect(fullBackup.monitors.find((m) => m.id === 'push-job')?.pushToken).toBe(pushMon.pushToken)
+    expect(
+      fullBackup.monitors.find((m) => m.id === 'core-api')?.config.headers?.Authorization
+    ).toBe('Bearer raw-api-token')
 
     const restoredDb = createTestD1()
     await applySchemaSql(restoredDb)
@@ -406,7 +434,7 @@ describe('worker/db baseline & migrations', () => {
 
     expect((await getGlobalSettings(restoredDb)).timezone).toBe('Asia/Shanghai')
     expect((await getGlobalSettings(restoredDb)).webdav.password).toBe('plain-webdav-password')
-    expect((await listMonitors(restoredDb)).map((m) => m.id)).toEqual(['core-api'])
+    expect((await listMonitors(restoredDb)).map((m) => m.id)).toEqual(['core-api', 'push-job'])
     expect((await listStatusPages(restoredDb)).map((p) => p.slug)).toEqual(['default'])
     expect((await listMaintenances(restoredDb)).map((m) => m.id)).toEqual(['mnt-active'])
   })

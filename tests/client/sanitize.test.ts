@@ -26,7 +26,8 @@ describe('sanitizeSafeUrl', () => {
 describe('sanitizeFooterHtml', () => {
   it('strips script, iframe, svg event handlers, and javascript anchor hrefs', () => {
     const dirty =
-      '<b>Status</b><script>alert(1)</script><iframe src="https://x.test"></iframe>' +
+      '<b>Status</b><script>alert(1)<' +
+      '/script><iframe srcdoc="<p>bad</p>"></iframe>' +
       '<svg onload="alert(2)"></svg><a href="javascript:alert(3)" onclick="evil()">bad</a>'
     const clean = sanitizeFooterHtml(dirty)
     expect(clean).toContain('<b>Status</b>')

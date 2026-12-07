@@ -20,18 +20,26 @@ UptimEdge is built from the ground up for **zero-file-edit fork & deploy** on Cl
   - **DNS (DoH)**: Check `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS` records with optional expected-value matching.
   - **Push Heartbeat**: Passive cron / internal service monitoring via `/api/push/<token>?status=up&msg=OK&ping=42`.
 - **Uptime Kuma-Style Console (`/admin`)**
+  - Modular Vue 3 admin console with dedicated nested routes (`/admin/monitors`, `/admin/status-pages`, `/admin/notifications`, `/admin/maintenances`, `/admin/settings`, with automatic redirects from legacy `?tab=`/`?monitor=` queries).
   - Split-pane dashboard with live search/filters, real-time heartbeat bars, 24h / 7d / 30d / 90d uptime KPIs, Chart.js response-time graphs, 90-day daily uptime strips, and important event logs.
-  - Per-monitor **intervals** (`60s` – `1h`) and **retries before DOWN** to eliminate single-glitch false alarms.
-  - Live **Test Check** dry-run, **Check Now**, Pause/Resume, Clone, and Full JSON Backup Export/Import.
+  - Per-monitor **intervals** (`60s` – `24h`, supporting shorthand like `5m`, `2h`, `1d`) and **retries before DOWN** (with accelerated 60s retry probing on `PENDING` state) to eliminate single-glitch false alarms.
+  - Live **Test Check** dry-run, **Check Now**, Pause/Resume, Clone, **Redacted-by-default JSON Backup Export/Import** (with opt-in plaintext export toggle), and **WebDAV Cloud Backup** (scheduled & manual push, list, restore, and retention pruning).
 - **Geo-Specific Checks (Optional)**
   - `worker://<region>` via bundled SQLite Durable Object (`wnam`, `enam`, `weur`, `eeur`, `apac`, etc.), `globalping://`, or custom HTTP check proxies with local fallback.
 - **Per-Monitor Notification Channels**
   - Reusable channels with built-in templates for **Telegram, Discord, Feishu (飞书), DingTalk (钉钉), WeCom (企业微信), Slack, Bark**, and **Custom Webhook**, plus one-click **Send Test**.
   - Supports `${SECRET_NAME}` interpolation from Cloudflare Workers Secrets so exported JSON backups never expose secrets.
 - **Multi Status Pages & Badges**
-  - Host multiple independent status pages (`/` and `/status/:slug`) with custom groups, links, footers, scheduled maintenance notices, and optional per-page passwords.
-  - Single-monitor iframe embed (`/#<monitor-id>` or `/status/:slug#<monitor-id>`).
+  - Host multiple independent status pages (`/s/:slug` and `/status/:slug`), `/s/:slug/incidents`, configurable `/` homepage mode (Repository Overview landing or Default Status Page), custom groups, links, sanitized footers, scheduled maintenance notices, and optional per-page passwords.
+  - Single-monitor iframe embed (`/#<monitor-id>` or `/s/:slug#<monitor-id>`).
   - Shields.io JSON badges at `/api/badge?id=<monitor-id>&type=status|uptime24h|uptime30d|uptime90d|ping`.
+
+---
+
+## Architecture & Tech Stack
+
+- **Worker / API**: Cloudflare Workers + [Hono](https://hono.dev/) + [Zod](https://zod.dev/) (`@shared/schemas`) + [Drizzle ORM](https://orm.drizzle.team/) + Cloudflare D1 (versioned runtime migrations) + Durable Objects (`RemoteChecker`).
+- **Frontend**: Vue 3 + Pinia + Vue Router + Naive UI + Tailwind CSS v4 + Chart.js.
 
 ---
 
@@ -48,12 +56,13 @@ No local Node.js, Wrangler, or GitHub Actions setup needed:
 5. Add your admin password:
    - Go to **Worker → Settings → Variables and Secrets**
    - Add a **Secret**: `ADMIN_PASSWORD` = `<your-strong-password>`
-   - *(Optional)* Add `SITE_PASSWORD` to password-protect public status pages globally, or add custom secrets (e.g. `TG_BOT_TOKEN`) to reference as `${TG_BOT_TOKEN}` in monitor/notification configs.
+   - _(Optional)_ Add `SITE_PASSWORD` to password-protect public status pages globally, or add custom secrets (e.g. `TG_BOT_TOKEN`) to reference as `${TG_BOT_TOKEN}` in monitor/notification configs.
 6. Visit `https://<your-worker-domain>/admin`, sign in with `ADMIN_PASSWORD`, and start adding monitors!
 
 ### Keeping Up to Date
 
 Whenever new releases are pushed to this repository:
+
 1. Click **Sync fork → Update branch** on your GitHub fork.
 2. Cloudflare Workers automatically rebuilds and redeploys — all your D1 data, monitors, and Dashboard Secrets remain intact (`keep_vars = true`).
 
@@ -77,6 +86,16 @@ pnpm dev
 Open `http://localhost:5173/admin` and sign in with `dev-password`.
 
 To manually trigger a Cron check in local dev, click **Check All Now** in `/admin` or run `curl "http://localhost:5173/cdn-cgi/handler/scheduled"`.
+
+### Quality & Verification Commands
+
+```bash
+pnpm run check          # Typecheck + oxlint + Vitest suite + production Vite build
+pnpm run typecheck      # Vue + Worker + test TypeScript checking
+pnpm run lint           # oxlint static analysis
+pnpm run test:run       # Vitest (node SQLite Worker tests + client happy-dom tests)
+pnpm run format:check   # Prettier style check
+```
 
 ---
 
