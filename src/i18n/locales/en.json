@@ -271,6 +271,8 @@
       "backupTitle": "Backup & Restore",
       "backupDesc": "Export or import all monitors, notification channels, status pages, maintenances, and settings as JSON.",
       "exportJson": "Export JSON Backup",
+      "exportIncludeSecrets": "Include plaintext credentials (passwords & webhook URLs)",
+      "exportRedactedHint": "Passwords, tokens, and WebDAV credentials are redacted by default.",
       "importJson": "Import JSON Backup",
       "clearAllHeartbeats": "Clear All Heartbeats",
       "webdavTitle": "WebDAV Cloud Backup",
@@ -519,6 +521,7 @@
       "slugAndTitleRequired": "Both URL slug and page title are required.",
       "faviconUrl": "Favicon URL",
       "slugHint": "Lower-case letters, digits, dash and underscore only.",
+      "slugReadonlyHint": "The URL slug cannot be changed after creation.",
       "linkHighlight": "Highlight"
     },
     "maintenanceForm": {

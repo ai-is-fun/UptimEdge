@@ -1,6 +1,11 @@
 import pLimit from 'p-limit'
-import { STATUS, type CheckExecutionResult, type MonitorRecord, type MonitorStatusCode } from '@shared/types'
-import { executeMonitorCheck, getWorkerLocation } from './checker'
+import {
+  STATUS,
+  type CheckExecutionResult,
+  type MonitorRecord,
+  type MonitorStatusCode,
+} from '@shared/types'
+import { ensureSchema } from '../db/migrations'
 import {
   exportFullBackup,
   getActiveMaintenanceMonitorIds,
@@ -10,11 +15,14 @@ import {
   pruneOldData,
   recordCheckOutcome,
   updateWebDavBackupStatus,
-} from './db/queries'
-import { ensureSchema } from './db/schema'
-import type { Env } from './env'
+} from '../db/repositories'
+import type { Env } from '../env'
+import { executeMonitorCheck, getWorkerLocation } from './checker'
 import { buildNotificationVars, dispatchMonitorNotifications } from './notifier'
 import { uploadBackupToWebDav } from './webdav'
+
+const DEFAULT_PENDING_RETRY_SEC = 60
+const WEBDAV_ERROR_COOLDOWN_SEC = 3600
 
 export type SchedulerRunSummary = {
   location: string
@@ -37,8 +45,21 @@ export async function applyMonitorOutcome(params: {
   inMaintenance: boolean
   nowSec: number
   timezone: string
+  updateLastPushAt?: boolean
 }): Promise<{ finalStatus: MonitorStatusCode; notified: boolean }> {
-  const { db, env, monitor, up, ping, msg, location, inMaintenance, nowSec, timezone } = params
+  const {
+    db,
+    env,
+    monitor,
+    up,
+    ping,
+    msg,
+    location,
+    inMaintenance,
+    nowSec,
+    timezone,
+    updateLastPushAt = false,
+  } = params
   const duration = monitor.lastCheckedAt > 0 ? Math.max(0, nowSec - monitor.lastCheckedAt) : 0
 
   // Active maintenance window suppresses failures and alerts
@@ -57,6 +78,7 @@ export async function applyMonitorOutcome(params: {
       duration,
       statusChanged,
       countInStats: false,
+      updateLastPushAt,
     })
     return { finalStatus: STATUS.MAINTENANCE, notified: false }
   }
@@ -77,6 +99,7 @@ export async function applyMonitorOutcome(params: {
       duration,
       statusChanged,
       countInStats: true,
+      updateLastPushAt,
     })
 
     if (wasDown) {
@@ -114,6 +137,7 @@ export async function applyMonitorOutcome(params: {
       duration,
       statusChanged,
       countInStats: false,
+      updateLastPushAt,
     })
     return { finalStatus: STATUS.PENDING, notified: false }
   }
@@ -133,6 +157,7 @@ export async function applyMonitorOutcome(params: {
     duration,
     statusChanged,
     countInStats: true,
+    updateLastPushAt,
   })
 
   if (!wasAlreadyDown) {
@@ -153,23 +178,62 @@ export async function applyMonitorOutcome(params: {
   return { finalStatus: STATUS.DOWN, notified: false }
 }
 
+export function getEffectivePushTimestamp(
+  monitor: Pick<MonitorRecord, 'lastPushAt' | 'lastCheckedAt'>
+): number {
+  return monitor.lastPushAt > 0 ? monitor.lastPushAt : monitor.lastCheckedAt
+}
+
 export function isPushMonitorOverdue(
-  monitor: Pick<MonitorRecord, 'type' | 'lastCheckedAt' | 'intervalSec'>,
+  monitor: Pick<MonitorRecord, 'type' | 'lastPushAt' | 'lastCheckedAt' | 'intervalSec'>,
   nowSec: number
 ): boolean {
   if (monitor.type !== 'push') return false
-  if (monitor.lastCheckedAt === 0) return false
-  return nowSec - monitor.lastCheckedAt > monitor.intervalSec + 15
+  const lastPush = getEffectivePushTimestamp(monitor)
+  if (lastPush === 0) return false
+  return nowSec - lastPush > monitor.intervalSec + 15
+}
+
+export function shouldEvaluateOverduePush(
+  monitor: Pick<
+    MonitorRecord,
+    'type' | 'currentStatus' | 'lastPushAt' | 'lastCheckedAt' | 'intervalSec' | 'retryIntervalSec'
+  >,
+  nowSec: number
+): boolean {
+  if (!isPushMonitorOverdue(monitor, nowSec)) return false
+  if (monitor.currentStatus === STATUS.UP) return true
+  if (monitor.currentStatus === STATUS.PENDING) {
+    const retrySec = monitor.retryIntervalSec ?? DEFAULT_PENDING_RETRY_SEC
+    return nowSec - monitor.lastCheckedAt >= retrySec - 5
+  }
+  return nowSec - monitor.lastCheckedAt >= monitor.intervalSec - 5
 }
 
 export function isPullMonitorDue(
-  monitor: Pick<MonitorRecord, 'type' | 'lastCheckedAt' | 'intervalSec'>,
+  monitor: Pick<
+    MonitorRecord,
+    'type' | 'currentStatus' | 'lastCheckedAt' | 'intervalSec' | 'retryIntervalSec'
+  >,
   nowSec: number,
   force = false
 ): boolean {
   if (monitor.type === 'push') return false
-  if (force) return true
+  if (force || monitor.lastCheckedAt === 0) return true
+  if (monitor.currentStatus === STATUS.PENDING) {
+    const retrySec = monitor.retryIntervalSec ?? DEFAULT_PENDING_RETRY_SEC
+    return nowSec - monitor.lastCheckedAt >= retrySec - 5
+  }
   return nowSec - monitor.lastCheckedAt >= monitor.intervalSec - 5
+}
+
+function needsWorkerLocationForPull(pullDue: MonitorRecord[]): boolean {
+  return pullDue.some((m) => {
+    const proxy = m.config.checkProxy?.trim()
+    if (!proxy) return true
+    if (m.config.checkProxyFallback) return true
+    return !proxy.startsWith('worker://') && !proxy.startsWith('globalping://')
+  })
 }
 
 export async function runDueChecks(
@@ -178,11 +242,10 @@ export async function runDueChecks(
 ): Promise<SchedulerRunSummary> {
   const db = await ensureSchema(env)
   const nowSec = Math.floor(Date.now() / 1000)
-  const [settings, allMonitors, maintenanceSet, location] = await Promise.all([
+  const [settings, allMonitors, maintenanceSet] = await Promise.all([
     getGlobalSettings(db),
     listMonitors(db),
     getActiveMaintenanceMonitorIds(db, nowSec),
-    getWorkerLocation(),
   ])
 
   const activeMonitors = allMonitors.filter((m) => {
@@ -202,41 +265,46 @@ export async function runDueChecks(
   // 1. Check overdue Push (passive heartbeat) monitors
   const pushMonitors = activeMonitors.filter((m) => m.type === 'push')
   for (const mon of pushMonitors) {
-    if (mon.lastCheckedAt === 0) continue // Has not received first heartbeat yet
-    const overdue = isPushMonitorOverdue(mon, nowSec)
-    if (overdue) {
-      const elapsed = nowSec - mon.lastCheckedAt
-      const res: CheckExecutionResult = {
-        monitorId: mon.id,
-        up: false,
-        ping: 0,
-        msg: `Push heartbeat missed (${elapsed}s since last push, interval ${mon.intervalSec}s)`,
-        location: 'PUSH',
-      }
-      results.push(res)
-      const outcome = await applyMonitorOutcome({
-        db,
-        env,
-        monitor: mon,
-        up: false,
-        ping: 0,
-        msg: res.msg,
-        location: 'PUSH',
-        inMaintenance: maintenanceSet.has(mon.id),
-        nowSec,
-        timezone: settings.timezone,
-      })
-      if (outcome.finalStatus === STATUS.DOWN) downCount++
-      else if (outcome.finalStatus === STATUS.PENDING) pendingCount++
-      else if (outcome.finalStatus === STATUS.MAINTENANCE) maintenanceCount++
+    if (!shouldEvaluateOverduePush(mon, nowSec)) continue
+    const lastPush = getEffectivePushTimestamp(mon)
+    const elapsed = nowSec - lastPush
+    const res: CheckExecutionResult = {
+      monitorId: mon.id,
+      up: false,
+      ping: 0,
+      msg: `Push heartbeat missed (${elapsed}s since last push, interval ${mon.intervalSec}s)`,
+      location: 'PUSH',
     }
+    results.push(res)
+    const outcome = await applyMonitorOutcome({
+      db,
+      env,
+      monitor: mon,
+      up: false,
+      ping: 0,
+      msg: res.msg,
+      location: 'PUSH',
+      inMaintenance: maintenanceSet.has(mon.id),
+      nowSec,
+      timezone: settings.timezone,
+      updateLastPushAt: false,
+    })
+    if (outcome.finalStatus === STATUS.DOWN) downCount++
+    else if (outcome.finalStatus === STATUS.PENDING) pendingCount++
+    else if (outcome.finalStatus === STATUS.MAINTENANCE) maintenanceCount++
   }
 
   // 2. Run due active pull monitors (HTTP / TCP / DNS)
-  const forcePull = Boolean(options.forceAll || (options.monitorIds && options.monitorIds.length > 0))
+  const forcePull = Boolean(
+    options.forceAll || (options.monitorIds && options.monitorIds.length > 0)
+  )
   const pullDue = activeMonitors.filter((m) => isPullMonitorDue(m, nowSec, forcePull))
+  let location = 'EDGE'
 
   if (pullDue.length > 0) {
+    if (needsWorkerLocationForPull(pullDue)) {
+      location = await getWorkerLocation()
+    }
     const limit = pLimit(5)
     const checkResults = await Promise.all(
       pullDue.map((mon) => limit(() => executeMonitorCheck(mon, location, env)))
@@ -274,7 +342,7 @@ export async function runDueChecks(
     })
   }
 
-  // Scheduled WebDAV cloud backup when enabled and due
+  // Scheduled WebDAV cloud backup when enabled, due, and outside error cooldown
   if (
     !options.monitorIds &&
     settings.webdav.enabled &&
@@ -282,12 +350,19 @@ export async function runDueChecks(
     settings.webdav.autoBackupIntervalHours > 0
   ) {
     const intervalSec = settings.webdav.autoBackupIntervalHours * 3600
-    if (nowSec - settings.webdav.lastBackupAt >= intervalSec) {
+    const dueBySchedule = nowSec - settings.webdav.lastBackupAt >= intervalSec
+    const inErrorCooldown =
+      settings.webdav.lastBackupStatus === 'error' &&
+      settings.webdav.lastBackupAttemptAt > 0 &&
+      nowSec - settings.webdav.lastBackupAttemptAt < WEBDAV_ERROR_COOLDOWN_SEC
+
+    if (dueBySchedule && !inErrorCooldown) {
       try {
-        const backup = await exportFullBackup(db)
+        const backup = await exportFullBackup(db, { includeSecrets: false })
         const res = await uploadBackupToWebDav(settings.webdav, backup, env)
         await updateWebDavBackupStatus(db, {
           lastBackupAt: nowSec,
+          lastBackupAttemptAt: nowSec,
           lastBackupStatus: 'ok',
           lastBackupMessage: res.filename,
         })
@@ -296,6 +371,7 @@ export async function runDueChecks(
         console.log('Scheduled WebDAV backup error:', msg)
         await updateWebDavBackupStatus(db, {
           lastBackupAt: settings.webdav.lastBackupAt,
+          lastBackupAttemptAt: nowSec,
           lastBackupStatus: 'error',
           lastBackupMessage: msg,
         }).catch(() => {})

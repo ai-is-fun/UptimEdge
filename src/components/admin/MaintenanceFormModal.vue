@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MaintenanceRecord, MonitorRecord, StatusPageRecord } from '@shared/types'
 import { NAlert, NButton, NDatePicker, NForm, NFormItem, NInput, NSelect } from 'naive-ui'
+import { createMaintenance, updateMaintenance } from '@/api'
 import AdminModal from '@/components/admin/AdminModal.vue'
 
 const props = defineProps<{
@@ -88,30 +89,21 @@ async function handleSave() {
 
   saving.value = true
   try {
-    const isEdit = Boolean(props.maintenance)
-    const endpoint = isEdit
-      ? `/api/admin/maintenances/${encodeURIComponent(props.maintenance!.id)}`
-      : '/api/admin/maintenances'
-    const resp = await fetch(endpoint, {
-      method: isEdit ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        title: title.value.trim(),
-        body: body.value.trim(),
-        statusPageSlug: statusPageSlug.value,
-        monitorIds: monitorIds.value,
-        startAt,
-        endAt,
-        color: color.value,
-      }),
-    })
-    const data = (await resp.json()) as { maintenance?: MaintenanceRecord; error?: string }
-    if (!resp.ok || !data.maintenance) {
-      formError.value = data.error || `HTTP ${resp.status}`
-      return
+    const payload = {
+      title: title.value.trim(),
+      body: body.value.trim(),
+      statusPageSlug: statusPageSlug.value,
+      monitorIds: monitorIds.value,
+      startAt,
+      endAt,
+      color: color.value,
     }
+    const data = props.maintenance
+      ? await updateMaintenance(props.maintenance.id, payload)
+      : await createMaintenance(payload)
     emit('saved', data.maintenance)
+  } catch (e: unknown) {
+    formError.value = e instanceof Error ? e.message : String(e)
   } finally {
     saving.value = false
   }
@@ -121,7 +113,9 @@ async function handleSave() {
 <template>
   <AdminModal
     :open="open"
-    :title="maintenance ? t('admin.maintenanceForm.editTitle') : t('admin.maintenanceForm.newTitle')"
+    :title="
+      maintenance ? t('admin.maintenanceForm.editTitle') : t('admin.maintenanceForm.newTitle')
+    "
     max-width="40rem"
     @close="emit('close')"
   >
@@ -129,7 +123,10 @@ async function handleSave() {
       <div class="space-y-4">
         <div class="grid gap-3 sm:grid-cols-3">
           <NFormItem :label="t('admin.maintenanceForm.title') + ' *'" class="sm:col-span-2">
-            <NInput v-model:value="title" :placeholder="t('admin.maintenanceForm.titlePlaceholder')" />
+            <NInput
+              v-model:value="title"
+              :placeholder="t('admin.maintenanceForm.titlePlaceholder')"
+            />
           </NFormItem>
           <NFormItem :label="t('admin.maintenanceForm.color')">
             <NSelect v-model:value="color" :options="colorOptions" />
@@ -179,7 +176,9 @@ async function handleSave() {
               :placeholder="t('admin.maintenanceForm.affectedMonitorsPlaceholder')"
             />
           </NFormItem>
-          <p class="mt-1 text-[11px] text-slate-400">{{ t('admin.maintenanceForm.affectedMonitorsHint') }}</p>
+          <p class="mt-1 text-[11px] text-slate-400">
+            {{ t('admin.maintenanceForm.affectedMonitorsHint') }}
+          </p>
         </div>
 
         <NAlert v-if="formError" type="error" :show-icon="false">{{ formError }}</NAlert>

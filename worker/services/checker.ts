@@ -1,5 +1,5 @@
-import type { CheckExecutionResult, MonitorRecord } from '@shared/types'
-import { resolveSecretValue, type Env } from './env'
+import type { CheckExecutionResult, MonitorConfigExtra, MonitorRecord } from '@shared/types'
+import { resolveSecretValue, type Env } from '../env'
 
 export async function getWorkerLocation(): Promise<string> {
   try {
@@ -17,17 +17,29 @@ export function fetchTimeout(
   { signal, ...options }: RequestInit<RequestInitCfProperties> = {}
 ): Promise<Response> {
   const controller = new AbortController()
-  const promise = fetch(url, { signal: controller.signal, ...options })
-  if (signal) signal.addEventListener('abort', () => controller.abort())
+  const onAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort()
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+  }
   const timeout = setTimeout(() => controller.abort(), ms)
-  return promise.finally(() => clearTimeout(timeout))
+  return fetch(url, { signal: controller.signal, ...options }).finally(() => {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', onAbort)
+  })
 }
 
 export function withTimeout<T>(millis: number, promise: Promise<T>): Promise<T> {
-  const timeout = new Promise<T>((_, reject) =>
-    setTimeout(() => reject(new Error(`Timed out after ${millis}ms`)), millis)
-  )
-  return Promise.race([promise, timeout])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${millis}ms`)), millis)
+  })
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
 }
 
 function getByJsonPath(obj: unknown, path: string): unknown {
@@ -35,17 +47,53 @@ function getByJsonPath(obj: unknown, path: string): unknown {
     .replace(/^\$\.?/, '')
     .split('.')
     .filter(Boolean)
-  let current: any = obj
+  let current: unknown = obj
   for (const seg of segments) {
-    if (current === null || current === undefined) return undefined
+    if (current === null || current === undefined || typeof current !== 'object') return undefined
     const bracketMatch = /^([^[]+)\[(\d+)\]$/.exec(seg)
     if (bracketMatch) {
-      current = current[bracketMatch[1]]?.[Number(bracketMatch[2])]
+      const container = (current as Record<string, unknown>)[bracketMatch[1]]
+      current = Array.isArray(container) ? container[Number(bracketMatch[2])] : undefined
     } else {
-      current = current[seg]
+      current = (current as Record<string, unknown>)[seg]
     }
   }
   return current
+}
+
+function evaluateHttpBodyAssertions(
+  bodyText: string,
+  cfg: MonitorConfigExtra,
+  ping: number
+): { up: boolean; ping: number; msg: string } | null {
+  if (cfg.keyword && !bodyText.includes(cfg.keyword)) {
+    return { up: false, ping, msg: `Keyword "${cfg.keyword}" not found` }
+  }
+  if (cfg.forbiddenKeyword && bodyText.includes(cfg.forbiddenKeyword)) {
+    return { up: false, ping, msg: `Forbidden keyword "${cfg.forbiddenKeyword}" found` }
+  }
+  if (cfg.jsonPath) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(bodyText)
+    } catch {
+      return { up: false, ping, msg: 'Response is not valid JSON for JSON path check' }
+    }
+    const actual = getByJsonPath(parsed, cfg.jsonPath)
+    if (actual === undefined) {
+      return { up: false, ping, msg: `JSON path "${cfg.jsonPath}" not found` }
+    }
+    if (cfg.jsonExpected !== undefined && cfg.jsonExpected !== '') {
+      if (String(actual) !== cfg.jsonExpected) {
+        return {
+          up: false,
+          ping,
+          msg: `JSON "${cfg.jsonPath}" = "${String(actual)}" (expected "${cfg.jsonExpected}")`,
+        }
+      }
+    }
+  }
+  return null
 }
 
 async function checkHttpMonitor(
@@ -53,6 +101,10 @@ async function checkHttpMonitor(
 ): Promise<{ up: boolean; ping: number; msg: string }> {
   const startTime = Date.now()
   const cfg = monitor.config
+  const timeoutMs = monitor.timeoutMs || 10000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
   try {
     const headers = new Headers()
     if (cfg.headers) {
@@ -65,11 +117,12 @@ async function checkHttpMonitor(
     }
 
     const method = (cfg.method || 'GET').toUpperCase()
-    const response = await fetchTimeout(monitor.target, monitor.timeoutMs || 10000, {
+    const response = await fetch(monitor.target, {
       method,
       headers,
       body: ['GET', 'HEAD'].includes(method) ? undefined : cfg.body,
       redirect: cfg.followRedirects === false ? 'manual' : 'follow',
+      signal: controller.signal,
       cf: {
         cacheTtlByStatus: { '100-599': -1 },
       },
@@ -95,34 +148,8 @@ async function checkHttpMonitor(
     const needsBody = Boolean(cfg.keyword || cfg.forbiddenKeyword || cfg.jsonPath)
     if (needsBody) {
       const bodyText = await response.text()
-
-      if (cfg.keyword && !bodyText.includes(cfg.keyword)) {
-        return { up: false, ping, msg: `Keyword "${cfg.keyword}" not found` }
-      }
-      if (cfg.forbiddenKeyword && bodyText.includes(cfg.forbiddenKeyword)) {
-        return { up: false, ping, msg: `Forbidden keyword "${cfg.forbiddenKeyword}" found` }
-      }
-      if (cfg.jsonPath) {
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(bodyText)
-        } catch {
-          return { up: false, ping, msg: 'Response is not valid JSON for JSON path check' }
-        }
-        const actual = getByJsonPath(parsed, cfg.jsonPath)
-        if (actual === undefined) {
-          return { up: false, ping, msg: `JSON path "${cfg.jsonPath}" not found` }
-        }
-        if (cfg.jsonExpected !== undefined && cfg.jsonExpected !== '') {
-          if (String(actual) !== cfg.jsonExpected) {
-            return {
-              up: false,
-              ping,
-              msg: `JSON "${cfg.jsonPath}" = "${String(actual)}" (expected "${cfg.jsonExpected}")`,
-            }
-          }
-        }
-      }
+      const failed = evaluateHttpBodyAssertions(bodyText, cfg, ping)
+      if (failed) return failed
     } else {
       await response.body?.cancel().catch(() => {})
     }
@@ -133,11 +160,13 @@ async function checkHttpMonitor(
     if (err.name === 'AbortError') {
       return {
         up: false,
-        ping: monitor.timeoutMs || 10000,
-        msg: `Timeout after ${monitor.timeoutMs || 10000}ms`,
+        ping: timeoutMs,
+        msg: `Timeout after ${timeoutMs}ms`,
       }
     }
     return { up: false, ping: 0, msg: `${err.name}: ${err.message}` }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -145,6 +174,7 @@ async function checkTcpMonitor(
   monitor: MonitorRecord
 ): Promise<{ up: boolean; ping: number; msg: string }> {
   const startTime = Date.now()
+  let socket: { opened: Promise<unknown>; close: () => Promise<void> } | null = null
   try {
     const { connect } = await import('cloudflare:sockets')
     const parsed = new URL('https://' + monitor.target.replace(/^https?:\/\//i, ''))
@@ -152,9 +182,8 @@ async function checkTcpMonitor(
     if (!parsed.hostname || !port) {
       return { up: false, ping: 0, msg: 'Invalid TCP target (use host:port)' }
     }
-    const socket = connect({ hostname: parsed.hostname, port })
+    socket = connect({ hostname: parsed.hostname, port })
     await withTimeout(monitor.timeoutMs || 10000, socket.opened)
-    await socket.close()
     const ping = Date.now() - startTime
     return { up: true, ping, msg: `TCP ${parsed.hostname}:${port} OK` }
   } catch (e: unknown) {
@@ -164,6 +193,10 @@ async function checkTcpMonitor(
       up: false,
       ping: timedOut ? monitor.timeoutMs || 10000 : 0,
       msg: `${err.name}: ${err.message}`,
+    }
+  } finally {
+    if (socket) {
+      await socket.close().catch(() => {})
     }
   }
 }
@@ -273,11 +306,7 @@ async function checkWithGlobalPing(
           query: targetUrl.search || undefined,
           headers: monitor.config.headers ?? {},
         },
-        port: targetUrl.port
-          ? Number(targetUrl.port)
-          : targetUrl.protocol === 'http:'
-            ? 80
-            : 443,
+        port: targetUrl.port ? Number(targetUrl.port) : targetUrl.protocol === 'http:' ? 80 : 443,
         protocol: targetUrl.protocol.replace(':', ''),
       },
     }
@@ -297,7 +326,20 @@ async function checkWithGlobalPing(
   }
 
   const startPoll = Date.now()
-  let result: any
+  let result: {
+    status?: string
+    results?: Array<{
+      probe: { country: string; city: string }
+      result?: {
+        status?: string
+        rawOutput?: string
+        rawBody?: string
+        statusCode?: number
+        stats?: { avg?: number }
+        timings?: { total?: number }
+      }
+    }>
+  }
   while (true) {
     if (Date.now() - startPoll > (monitor.timeoutMs || 10000) + 3000) {
       throw new Error('Globalping polling timeout')
@@ -306,7 +348,7 @@ async function checkWithGlobalPing(
       `https://api.globalping.io/v1/measurements/${created.id}`,
       5000
     )
-    result = await pollResp.json()
+    result = (await pollResp.json()) as typeof result
     if (result.status !== 'in-progress') break
     await new Promise((r) => setTimeout(r, 800))
   }
@@ -326,7 +368,7 @@ async function checkWithGlobalPing(
     }
   }
 
-  const code = probe.result.statusCode
+  const code = probe.result.statusCode ?? 0
   const ping = Math.round(probe.result.timings?.total ?? 0)
   const expected = monitor.config.expectedCodes
   const okCode =
@@ -334,9 +376,19 @@ async function checkWithGlobalPing(
   if (!okCode) {
     return { location, up: false, ping, msg: `HTTP ${code}` }
   }
-  if (monitor.config.keyword && !String(probe.result.rawBody ?? '').includes(monitor.config.keyword)) {
-    return { location, up: false, ping, msg: `Keyword "${monitor.config.keyword}" not found` }
+
+  const needsBody = Boolean(
+    monitor.config.keyword || monitor.config.forbiddenKeyword || monitor.config.jsonPath
+  )
+  if (needsBody) {
+    const failed = evaluateHttpBodyAssertions(
+      String(probe.result.rawBody ?? ''),
+      monitor.config,
+      ping
+    )
+    if (failed) return { location, ...failed }
   }
+
   return { location, up: true, ping, msg: `HTTP ${code} OK` }
 }
 

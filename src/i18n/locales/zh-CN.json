@@ -271,6 +271,8 @@
       "backupTitle": "备份与恢复",
       "backupDesc": "以 JSON 格式导出或导入所有监控项、通知渠道、状态页、维护窗口及全局设置。",
       "exportJson": "导出 JSON 备份",
+      "exportIncludeSecrets": "包含明文密钥（密码、Webhook 与凭据）",
+      "exportRedactedHint": "默认会脱敏导出，隐藏状态页密码、推送密钥、通知令牌及 WebDAV 凭据。",
       "importJson": "导入 JSON 备份",
       "clearAllHeartbeats": "清空全部心跳历史",
       "webdavTitle": "WebDAV 云端备份",
@@ -519,6 +521,7 @@
       "slugAndTitleRequired": "路径标识与页面标题均为必填项。",
       "faviconUrl": "网站图标 (Favicon) URL",
       "slugHint": "仅限小写字母、数字、连字符和下划线。",
+      "slugReadonlyHint": "创建后不可修改状态页路径标识。",
       "linkHighlight": "高亮"
     },
     "maintenanceForm": {

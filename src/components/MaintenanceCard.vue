@@ -77,7 +77,10 @@ const affectedLabels = computed(() =>
       {{ maintenance.body }}
     </p>
 
-    <div v-if="affectedLabels.length > 0" class="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+    <div
+      v-if="affectedLabels.length > 0"
+      class="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs"
+    >
       <span class="font-semibold opacity-80">{{ t('maintenance.affectedComponents') }}:</span>
       <NTag v-for="label in affectedLabels" :key="label" size="small" :bordered="false">
         {{ label }}

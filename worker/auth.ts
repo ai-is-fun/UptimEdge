@@ -54,6 +54,14 @@ export async function verifySessionToken(
   return timingSafeEqual(sig, expected)
 }
 
+export function safeDecodeURIComponent(input: string): string | null {
+  try {
+    return decodeURIComponent(input)
+  } catch {
+    return null
+  }
+}
+
 export function parseCookies(request: Request): Record<string, string> {
   const header = request.headers.get('cookie') || ''
   const result: Record<string, string> = {}
@@ -62,7 +70,7 @@ export function parseCookies(request: Request): Record<string, string> {
     if (idx === -1) continue
     const k = part.slice(0, idx).trim()
     const v = part.slice(idx + 1).trim()
-    if (k) result[k] = decodeURIComponent(v)
+    if (k) result[k] = safeDecodeURIComponent(v) ?? v
   }
   return result
 }

@@ -2,16 +2,7 @@
 import { onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import {
-  Activity,
-  ArrowRight,
-  Bell,
-  Cloud,
-  ExternalLink,
-  Globe,
-  Layers,
-  Zap,
-} from '@lucide/vue'
+import { Activity, ArrowRight, Bell, Cloud, ExternalLink, Globe, Layers, Zap } from '@lucide/vue'
 import { NButton, NCard, NTag } from 'naive-ui'
 import type { PublicSiteInfoResponse } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
@@ -42,18 +33,30 @@ onMounted(() => {
               :bordered="false"
               type="success"
               size="small"
-              style="max-width: 100%; height: auto; min-height: 22px; padding-top: 3px; padding-bottom: 3px"
+              style="
+                max-width: 100%;
+                height: auto;
+                min-height: 22px;
+                padding-top: 3px;
+                padding-bottom: 3px;
+              "
             >
-              <span class="inline-flex items-center gap-2 whitespace-normal text-left font-medium leading-snug">
+              <span
+                class="inline-flex items-center gap-2 whitespace-normal text-left font-medium leading-snug"
+              >
                 <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                 <span>{{ t('landing.badge') }}</span>
               </span>
             </NTag>
 
-            <h1 class="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-100">
+            <h1
+              class="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-100"
+            >
               Uptim<span class="text-emerald-600 dark:text-emerald-400">Edge</span>
             </h1>
-            <p class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
+            <p
+              class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300"
+            >
               {{ t('landing.subtitle') }}
             </p>
 
@@ -119,10 +122,18 @@ onMounted(() => {
             data-testid="landing-status-card"
             class="group block h-full"
           >
-            <NCard size="small" :bordered="true" hoverable class="h-full" content-style="display:flex;flex-direction:column;justify-content:space-between;height:100%">
+            <NCard
+              size="small"
+              :bordered="true"
+              hoverable
+              class="h-full"
+              content-style="display:flex;flex-direction:column;justify-content:space-between;height:100%"
+            >
               <div>
                 <div class="flex items-start justify-between gap-2">
-                  <h3 class="min-w-0 break-words font-semibold text-slate-900 group-hover:text-emerald-600 dark:text-slate-100 dark:group-hover:text-emerald-400">
+                  <h3
+                    class="min-w-0 break-words font-semibold text-slate-900 group-hover:text-emerald-600 dark:text-slate-100 dark:group-hover:text-emerald-400"
+                  >
                     {{ sp.title }}
                   </h3>
                   <NTag
@@ -137,15 +148,18 @@ onMounted(() => {
                   </NTag>
                 </div>
                 <div class="mt-1.5">
-                  <NTag size="tiny" :bordered="false" class="font-mono">
-                    /s/{{ sp.slug }}
-                  </NTag>
+                  <NTag size="tiny" :bordered="false" class="font-mono"> /s/{{ sp.slug }} </NTag>
                 </div>
-                <p v-if="sp.description" class="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                <p
+                  v-if="sp.description"
+                  class="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400"
+                >
                   {{ sp.description }}
                 </p>
               </div>
-              <div class="mt-3 flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <div
+                class="mt-3 flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+              >
                 <span>{{ t('landing.openStatusPage') }}</span>
                 <ArrowRight class="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
               </div>
@@ -167,7 +181,9 @@ onMounted(() => {
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Activity class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -179,7 +195,9 @@ onMounted(() => {
           </NCard>
 
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Globe class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -191,7 +209,9 @@ onMounted(() => {
           </NCard>
 
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Layers class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -203,7 +223,9 @@ onMounted(() => {
           </NCard>
 
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Bell class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -215,7 +237,9 @@ onMounted(() => {
           </NCard>
 
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Zap class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -227,7 +251,9 @@ onMounted(() => {
           </NCard>
 
           <NCard size="small" :bordered="true">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
               <Cloud class="h-4.5 w-4.5" />
             </div>
             <h3 class="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">

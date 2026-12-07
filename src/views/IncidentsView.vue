@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { CalendarCheck2, ChevronLeft, ChevronRight } from '@lucide/vue'
-import { NButton, NCard, NEmpty, NSelect, NSkeleton } from 'naive-ui'
-import type { PublicStatusPageResponse } from '@shared/types'
-import AppHeader from '@/components/AppHeader.vue'
+import { AlertCircle, CalendarCheck2, ChevronLeft, ChevronRight } from '@lucide/vue'
+import { NAlert, NButton, NCard, NEmpty, NSelect, NSkeleton } from 'naive-ui'
+import type { PublicIncidentsResponse } from '@shared/types'
+import { ApiError, fetchIncidentsPage, isStatusAuthError } from '@/api'
 import AppFooter from '@/components/AppFooter.vue'
-import PageAuthGate from '@/components/PageAuthGate.vue'
+import AppHeader from '@/components/AppHeader.vue'
 import MaintenanceCard from '@/components/MaintenanceCard.vue'
+import PageAuthGate from '@/components/PageAuthGate.vue'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -16,8 +17,10 @@ const { t } = useI18n()
 const slug = computed(() => (route.params.slug ? String(route.params.slug) : ''))
 
 const loading = ref(true)
+const notFound = ref(false)
+const errorMsg = ref('')
 const authLocked = ref<{ slug: string; title: string } | null>(null)
-const payload = ref<PublicStatusPageResponse | null>(null)
+const payload = ref<PublicIncidentsResponse | null>(null)
 
 function getMonthFromHash(): string {
   const hash = window.location.hash.replace(/^#/, '')
@@ -40,21 +43,28 @@ function onHashChange() {
 
 async function load() {
   loading.value = true
+  notFound.value = false
+  errorMsg.value = ''
   try {
-    const endpoint = slug.value ? `/api/status/${encodeURIComponent(slug.value)}` : '/api/status'
-    const resp = await fetch(endpoint, {
-      headers: { 'X-UptimEdge-UI': '1' },
-      credentials: 'same-origin',
-    })
-    if (resp.status === 401) {
-      const data = (await resp.json().catch(() => ({}))) as { slug?: string; title?: string }
-      authLocked.value = { slug: data.slug || slug.value || 'default', title: data.title || 'UptimEdge' }
+    const data = await fetchIncidentsPage(slug.value || undefined)
+    authLocked.value = null
+    payload.value = data
+  } catch (err: unknown) {
+    if (isStatusAuthError(err)) {
+      payload.value = null
+      authLocked.value = {
+        slug: err.body.slug || slug.value || 'default',
+        title: err.body.title || 'UptimEdge',
+      }
       return
     }
-    if (resp.ok) {
+    if (err instanceof ApiError && err.status === 404) {
       authLocked.value = null
-      payload.value = (await resp.json()) as PublicStatusPageResponse
+      notFound.value = true
+      payload.value = null
+      return
     }
+    errorMsg.value = err instanceof Error ? err.message : String(err)
   } finally {
     loading.value = false
   }
@@ -62,11 +72,11 @@ async function load() {
 
 onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
-  load()
+  void load()
 })
 
 watch(slug, () => {
-  load()
+  void load()
 })
 
 onUnmounted(() => {
@@ -118,6 +128,29 @@ const filtered = computed(() => {
         @unlocked="load"
       />
 
+      <div v-else-if="notFound" class="mx-auto mt-16 max-w-md px-3 text-center sm:px-4">
+        <NCard :bordered="true" content-style="padding: 2rem">
+          <NEmpty :description="t('status.pageNotFound')">
+            <template #icon>
+              <AlertCircle class="h-10 w-10 text-slate-400" />
+            </template>
+            <template #extra>
+              <RouterLink to="/" custom v-slot="{ href, navigate }">
+                <NButton tag="a" :href="href" secondary @click="navigate">
+                  {{ t('common.backHome') }}
+                </NButton>
+              </RouterLink>
+            </template>
+          </NEmpty>
+        </NCard>
+      </div>
+
+      <div v-else-if="errorMsg" class="mx-auto mt-10 max-w-5xl px-3 sm:px-4">
+        <NAlert type="error" :bordered="true">
+          {{ errorMsg }}
+        </NAlert>
+      </div>
+
       <section v-else class="mx-auto mt-6 max-w-5xl px-3 sm:mt-8 sm:px-4">
         <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
@@ -138,7 +171,11 @@ const filtered = computed(() => {
           <NSkeleton text :repeat="4" />
         </NCard>
 
-        <NCard v-else-if="filtered.length === 0" :bordered="true" content-style="padding: 2rem 1.5rem">
+        <NCard
+          v-else-if="filtered.length === 0"
+          :bordered="true"
+          content-style="padding: 2rem 1.5rem"
+        >
           <NEmpty :description="t('incidents.noIncidentsTitle')">
             <template #icon>
               <CalendarCheck2 class="h-7 w-7 text-emerald-500" />
@@ -166,7 +203,9 @@ const filtered = computed(() => {
             {{ t('incidents.prevMonth') }}
           </NButton>
 
-          <span class="tabular-nums shrink-0 text-sm font-semibold text-slate-800 sm:text-base dark:text-slate-200">
+          <span
+            class="tabular-nums shrink-0 text-sm font-semibold text-slate-800 sm:text-base dark:text-slate-200"
+          >
             {{ selectedMonth }}
           </span>
 

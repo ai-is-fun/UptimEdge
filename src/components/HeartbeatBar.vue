@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getStatusBarColor } from '@shared/color'
 import { STATUS, type HeartbeatRecord } from '@shared/types'
-import { codeToCountry } from '@/utils/iata'
+import { codeToCountry } from '@/utils/pop'
 import { formatDateTime } from '@/utils/time'
 
 const props = withDefaults(
@@ -28,7 +28,7 @@ const paddedSlots = computed<(HeartbeatRecord | null)[]>(() => {
 })
 
 const hoveredItem = computed(() =>
-  hoveredIdx.value !== null ? paddedSlots.value[hoveredIdx.value] ?? null : null
+  hoveredIdx.value !== null ? (paddedSlots.value[hoveredIdx.value] ?? null) : null
 )
 
 function statusLabel(st: number): string {
@@ -69,9 +69,7 @@ function statusLabel(st: number): string {
         v-for="(hb, idx) in paddedSlots"
         :key="idx"
         class="flex-1 rounded-full transition-transform duration-100"
-        :class="[
-          hb ? 'cursor-pointer hover:scale-y-115' : 'bg-slate-200/75 dark:bg-white/[0.07]',
-        ]"
+        :class="[hb ? 'cursor-pointer hover:scale-y-115' : 'bg-slate-200/75 dark:bg-white/[0.07]']"
         :style="hb ? { backgroundColor: getStatusBarColor(hb.status) } : undefined"
         @mouseenter="!compact && hb ? (hoveredIdx = idx) : null"
         @mouseleave="hoveredIdx = null"

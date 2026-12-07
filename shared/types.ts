@@ -52,6 +52,8 @@ export type MonitorRecord = {
   currentStatus: MonitorStatusCode
   lastCheckedAt: number
   lastStatusChangeAt: number
+  lastPushAt: number
+  retryIntervalSec: number | null
   target: string
   pushToken: string | null
   config: MonitorConfigExtra
@@ -107,14 +109,7 @@ export type DailyStatRecord = {
 }
 
 export type NotificationChannelType =
-  | 'telegram'
-  | 'discord'
-  | 'feishu'
-  | 'dingtalk'
-  | 'wecom'
-  | 'slack'
-  | 'bark'
-  | 'webhook'
+  'telegram' | 'discord' | 'feishu' | 'dingtalk' | 'wecom' | 'slack' | 'bark' | 'webhook'
 
 export type NotificationChannelConfig = {
   // Telegram
@@ -193,6 +188,7 @@ export type WebDavBackupConfig = {
   autoBackupIntervalHours: number
   maxBackups: number
   lastBackupAt: number
+  lastBackupAttemptAt: number
   lastBackupStatus: '' | 'ok' | 'error'
   lastBackupMessage: string
 }
@@ -243,6 +239,12 @@ export type PublicStatusPageResponse = {
   adminConfigured: boolean
 }
 
+export type PublicIncidentsResponse = {
+  page: Omit<StatusPageRecord, 'password'> & { hasPassword: boolean }
+  monitors: Array<{ id: string; name: string }>
+  maintenances: MaintenanceRecord[]
+}
+
 export type AdminMonitorOverviewItem = MonitorRecord & {
   uptime24h: number | null
   uptime30d: number | null
@@ -278,6 +280,7 @@ export type CheckExecutionResult = {
 export type FullBackupPayload = {
   schemaVersion: 1
   exportedAt: string
+  redacted?: boolean
   settings: GlobalSettings
   monitors: MonitorRecord[]
   notificationChannels: NotificationChannel[]

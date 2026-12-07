@@ -8,6 +8,11 @@ import type {
   NotificationChannelType,
 } from '@shared/types'
 import { NAlert, NButton, NCheckbox, NForm, NFormItem, NInput, NSelect, NTag } from 'naive-ui'
+import {
+  createNotificationChannel,
+  testNotificationChannel,
+  updateNotificationChannel,
+} from '@/api'
 import AdminModal from '@/components/admin/AdminModal.vue'
 
 const props = defineProps<{
@@ -161,21 +166,17 @@ async function sendTest() {
   testing.value = true
   testResult.value = null
   try {
-    const resp = await fetch('/api/admin/notifications/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ channel: ch }),
-    })
-    const data = (await resp.json()) as {
-      ok?: boolean
-      result?: { status?: number; error?: string }
-      error?: string
-    }
+    const data = await testNotificationChannel(ch)
     if (data.ok) {
-      testResult.value = { ok: true, text: t('admin.notificationForm.delivered', { status: data.result?.status ?? 200 }) }
+      testResult.value = {
+        ok: true,
+        text: t('admin.notificationForm.delivered', { status: data.result?.status ?? 200 }),
+      }
     } else {
-      testResult.value = { ok: false, text: data.result?.error || data.error || `HTTP ${resp.status}` }
+      testResult.value = {
+        ok: false,
+        text: data.result?.error || data.error || t('admin.toast.operationFailed'),
+      }
     }
   } catch (e: unknown) {
     testResult.value = { ok: false, text: e instanceof Error ? e.message : String(e) }
@@ -189,22 +190,12 @@ async function handleSave() {
   if (!ch) return
   saving.value = true
   try {
-    const isEdit = Boolean(props.channel)
-    const endpoint = isEdit
-      ? `/api/admin/notifications/${encodeURIComponent(props.channel!.id)}`
-      : '/api/admin/notifications'
-    const resp = await fetch(endpoint, {
-      method: isEdit ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(ch),
-    })
-    const data = (await resp.json()) as { channel?: NotificationChannel; error?: string }
-    if (!resp.ok || !data.channel) {
-      formError.value = data.error || `HTTP ${resp.status}`
-      return
-    }
+    const data = props.channel
+      ? await updateNotificationChannel(props.channel.id, ch)
+      : await createNotificationChannel(ch)
     emit('saved', data.channel)
+  } catch (e: unknown) {
+    formError.value = e instanceof Error ? e.message : String(e)
   } finally {
     saving.value = false
   }
@@ -222,7 +213,10 @@ async function handleSave() {
       <div class="space-y-4">
         <div class="grid gap-3 sm:grid-cols-2">
           <NFormItem :label="t('admin.notificationForm.channelName') + ' *'">
-            <NInput v-model:value="name" :placeholder="t('admin.notificationForm.channelNamePlaceholder')" />
+            <NInput
+              v-model:value="name"
+              :placeholder="t('admin.notificationForm.channelNamePlaceholder')"
+            />
           </NFormItem>
           <NFormItem :label="t('admin.notificationForm.platform')">
             <NSelect v-model:value="type" :options="CHANNEL_TYPES" />
@@ -236,7 +230,9 @@ async function handleSave() {
           <NFormItem :label="t('admin.notificationForm.chatId') + ' *'">
             <NInput v-model:value="chatId" placeholder="-1001234567890" />
           </NFormItem>
-          <p class="text-[11px] text-slate-400 sm:col-span-2">{{ t('admin.notificationForm.botTokenHint') }}</p>
+          <p class="text-[11px] text-slate-400 sm:col-span-2">
+            {{ t('admin.notificationForm.botTokenHint') }}
+          </p>
         </div>
 
         <div v-else-if="type === 'bark'" class="grid gap-3 sm:grid-cols-2">
@@ -261,10 +257,15 @@ async function handleSave() {
             </NFormItem>
           </div>
           <NFormItem :label="t('admin.notificationForm.payloadJson')">
-            <NInput v-model:value="customPayloadStr" type="textarea" :autosize="{ minRows: 4, maxRows: 10 }" />
+            <NInput
+              v-model:value="customPayloadStr"
+              type="textarea"
+              :autosize="{ minRows: 4, maxRows: 10 }"
+            />
           </NFormItem>
           <p class="text-[11px] text-slate-400">
-            {{ t('admin.notificationForm.payloadJsonHint') }} $MSG, $TITLE, $MONITOR_NAME, $STATUS, $REASON, $PING, $LOCATION, $TIME
+            {{ t('admin.notificationForm.payloadJsonHint') }} $MSG, $TITLE, $MONITOR_NAME, $STATUS,
+            $REASON, $PING, $LOCATION, $TIME
           </p>
         </template>
 
@@ -272,15 +273,22 @@ async function handleSave() {
           <NFormItem :label="t('admin.notificationForm.webhookUrl') + ' *'">
             <NInput v-model:value="webhookUrl" placeholder="https://..." />
           </NFormItem>
-          <p class="mt-1 text-[11px] text-slate-400">{{ t('admin.notificationForm.webhookUrlHint') }}</p>
+          <p class="mt-1 text-[11px] text-slate-400">
+            {{ t('admin.notificationForm.webhookUrlHint') }}
+          </p>
         </div>
 
         <div class="flex flex-col gap-2">
           <NCheckbox v-model:checked="active">{{ t('admin.notificationForm.active') }}</NCheckbox>
-          <NCheckbox v-model:checked="isDefault">{{ t('admin.notificationForm.autoEnableNew') }}</NCheckbox>
+          <NCheckbox v-model:checked="isDefault">{{
+            t('admin.notificationForm.autoEnableNew')
+          }}</NCheckbox>
         </div>
 
-        <div v-if="secretKeys.length > 0" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+        <div
+          v-if="secretKeys.length > 0"
+          class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400"
+        >
           <span>{{ t('admin.notificationForm.availableSecrets') }}</span>
           <NTag v-for="k in secretKeys" :key="k" size="small" :bordered="false">
             ${{ '{' + k + '}' }}

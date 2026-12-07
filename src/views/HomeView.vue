@@ -2,6 +2,7 @@
 import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { NSpin } from 'naive-ui'
 import type { PublicSiteInfoResponse } from '@shared/types'
+import { fetchSiteInfo } from '@/api'
 
 const LandingPageView = defineAsyncComponent(() => import('@/views/LandingPageView.vue'))
 const StatusPageView = defineAsyncComponent(() => import('@/views/StatusPageView.vue'))
@@ -18,16 +19,7 @@ onMounted(async () => {
   window.addEventListener('hashchange', onHashChange)
   if (hasEmbedHash.value) return
   try {
-    const resp = await fetch('/api/site', { credentials: 'same-origin' })
-    if (resp.ok) {
-      site.value = (await resp.json()) as PublicSiteInfoResponse
-    } else {
-      site.value = {
-        homePageMode: 'landing',
-        defaultStatusPageSlug: 'default',
-        publicStatusPages: [],
-      }
-    }
+    site.value = await fetchSiteInfo()
   } catch {
     site.value = {
       homePageMode: 'landing',

@@ -21,7 +21,7 @@ export default defineConfig({
               groups: [
                 {
                   name: 'vendor-vue',
-                  test: /[\\/]node_modules[\\/](vue|@vue|vue-router|vue-i18n|@intlify)[\\/]/,
+                  test: /[\\/]node_modules[\\/](vue|@vue|vue-router|vue-i18n|@intlify|pinia)[\\/]/,
                   priority: 40,
                 },
                 {

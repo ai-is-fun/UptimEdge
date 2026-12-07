@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { sanitizeFooterHtml } from '@/utils/sanitize'
 
 const { t } = useI18n()
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     customFooter?: string
     showPoweredBy?: boolean
@@ -13,15 +15,17 @@ withDefaults(
     showPoweredBy: true,
   }
 )
+
+const safeCustomFooter = computed(() => sanitizeFooterHtml(props.customFooter))
 </script>
 
 <template>
   <footer
-    v-if="customFooter || showPoweredBy"
+    v-if="safeCustomFooter || showPoweredBy"
     class="mt-14 border-t border-slate-200/75 py-6 dark:border-white/10"
   >
     <div class="mx-auto max-w-5xl px-4 text-center text-xs text-slate-500 dark:text-slate-400">
-      <div v-if="customFooter" v-html="customFooter" />
+      <div v-if="safeCustomFooter" v-html="safeCustomFooter" />
       <p v-else>
         {{ t('footer.poweredByPrefix') }}
         <a

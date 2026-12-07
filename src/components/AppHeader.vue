@@ -6,9 +6,10 @@ import { Sun, Moon, Monitor, RefreshCw, CalendarClock, Menu } from '@lucide/vue'
 import { NButton, NDrawer, NDrawerContent } from 'naive-ui'
 import type { StatusPageLink } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
+import { sanitizeSafeUrl } from '@/utils/sanitize'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string
     logoUrl?: string
@@ -40,7 +41,16 @@ const route = useRoute()
 const { themeMode, cycleTheme } = useTheme()
 
 const mobileMenuOpen = ref(false)
-const isIncidentsRoute = computed(() => route.path === '/incidents' || route.path.endsWith('/incidents'))
+const isIncidentsRoute = computed(
+  () => route.path === '/incidents' || route.path.endsWith('/incidents')
+)
+const safeLogoUrl = computed(() => sanitizeSafeUrl(props.logoUrl))
+const safeLinks = computed(() =>
+  props.links.flatMap((item) => {
+    const url = sanitizeSafeUrl(item.url)
+    return url ? [{ ...item, url }] : []
+  })
+)
 
 watch(
   () => route.fullPath,
@@ -65,7 +75,12 @@ onUnmounted(() => {
 
 const themeTitle = computed(() =>
   t('nav.themeTooltip', {
-    mode: themeMode.value === 'light' ? t('nav.themeLight') : themeMode.value === 'dark' ? t('nav.themeDark') : t('nav.themeAuto'),
+    mode:
+      themeMode.value === 'light'
+        ? t('nav.themeLight')
+        : themeMode.value === 'dark'
+          ? t('nav.themeDark')
+          : t('nav.themeAuto'),
   })
 )
 </script>
@@ -75,32 +90,45 @@ const themeTitle = computed(() =>
     <header
       class="border-b border-slate-200/75 bg-white/85 backdrop-blur-md dark:border-white/10 dark:bg-[#0b0f17]/85"
     >
-      <div class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4">
-        <RouterLink :to="homeTo" class="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5">
+      <div
+        class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4"
+      >
+        <RouterLink
+          :to="homeTo"
+          class="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5"
+        >
           <img
-            v-if="logoUrl"
-            :src="logoUrl"
+            v-if="safeLogoUrl"
+            :src="safeLogoUrl"
             :alt="title"
             class="h-9 max-w-[120px] object-contain sm:max-w-[160px]"
           />
           <div v-else class="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
-              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <div
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
                 <path d="M2 13h4l2.5-7 4 12 3-7.5L17.5 13H22" />
               </svg>
             </div>
-            <span class="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <span
+              class="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100"
+            >
               {{ title }}
             </span>
           </div>
         </RouterLink>
 
         <nav class="flex shrink-0 items-center gap-1 sm:gap-1.5">
-          <span
-            v-for="(item, idx) in links"
-            :key="idx"
-            class="hidden md:inline-flex"
-          >
+          <span v-for="(item, idx) in safeLinks" :key="idx" class="hidden md:inline-flex">
             <NButton
               tag="a"
               :href="item.url"
@@ -114,12 +142,7 @@ const themeTitle = computed(() =>
             </NButton>
           </span>
 
-          <RouterLink
-            v-if="showIncidents"
-            :to="incidentsTo"
-            custom
-            v-slot="{ href, navigate }"
-          >
+          <RouterLink v-if="showIncidents" :to="incidentsTo" custom v-slot="{ href, navigate }">
             <NButton
               tag="a"
               :href="href"
@@ -166,7 +189,7 @@ const themeTitle = computed(() =>
             </template>
           </NButton>
 
-          <span v-if="links.length > 0" class="md:hidden">
+          <span v-if="safeLinks.length > 0" class="md:hidden">
             <NButton
               quaternary
               size="small"
@@ -183,11 +206,16 @@ const themeTitle = computed(() =>
       </div>
     </header>
 
-    <NDrawer v-if="links.length > 0" v-model:show="mobileMenuOpen" placement="right" :width="260">
+    <NDrawer
+      v-if="safeLinks.length > 0"
+      v-model:show="mobileMenuOpen"
+      placement="right"
+      :width="260"
+    >
       <NDrawerContent :title="title" closable :native-scrollbar="false">
         <div class="flex flex-col gap-2">
           <NButton
-            v-for="(item, idx) in links"
+            v-for="(item, idx) in safeLinks"
             :key="idx"
             tag="a"
             :href="item.url"
