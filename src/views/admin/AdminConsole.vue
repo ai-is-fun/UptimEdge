@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Activity,
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   Bell,
@@ -16,7 +15,6 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
-  Copy,
   Download,
   ExternalLink,
   GripVertical,
@@ -27,10 +25,8 @@ import {
   Menu,
   Moon,
   Monitor as MonitorIcon,
-  Pause,
   Pin,
   PinOff,
-  Play,
   Plug,
   Plus,
   RefreshCw,
@@ -40,9 +36,6 @@ import {
   Sun,
   Trash2,
   Upload,
-  Pencil,
-  CopyPlus,
-  RotateCcw,
 } from '@lucide/vue'
 import { getUptimeColor } from '@shared/color'
 import { compareMonitors, normalizeGroupKey, orderGroupKeys } from '@shared/sorting'
@@ -63,7 +56,6 @@ import {
   NAlert,
   NButton,
   NCard,
-  NDataTable,
   NDrawer,
   NDrawerContent,
   NEmpty,
@@ -76,20 +68,15 @@ import {
   NMenu,
   NSelect,
   NSpin,
-  NStatistic,
   NTag,
-  type DataTableColumns,
   type MenuOption,
 } from 'naive-ui'
 import { useAdminFeedback } from '@/composables/useAdminFeedback'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
-import { formatDateTime, formatDuration } from '@/utils/time'
+import { formatDateTime } from '@/utils/time'
 import { buildTimezoneOptions } from '@/utils/timezones'
-import { codeToCountry } from '@/utils/iata'
-import StatusBadge from '@/components/StatusBadge.vue'
 import HeartbeatBar from '@/components/HeartbeatBar.vue'
-import DailyUptimeBar from '@/components/DailyUptimeBar.vue'
-import LatencyChart from '@/components/LatencyChart.vue'
+import MonitorDetailPane from '@/components/admin/MonitorDetailPane.vue'
 import MonitorFormModal from '@/components/admin/MonitorFormModal.vue'
 import NotificationFormModal from '@/components/admin/NotificationFormModal.vue'
 import StatusPageFormModal from '@/components/admin/StatusPageFormModal.vue'
@@ -106,47 +93,106 @@ const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 12
 const isSmUp = computed(() => viewportWidth.value >= 640)
 const isMdUp = computed(() => viewportWidth.value >= 768)
 const isDesktop = computed(() => viewportWidth.value >= 1024)
+const hasFineHover = ref(
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    : true
+)
+const allowHoverQuickActions = computed(() => isDesktop.value && hasFineHover.value)
 const mobileNavOpen = ref(false)
 const mobileDetailOpen = ref(false)
-const mainContentRef = ref<InstanceType<typeof NLayoutContent> | null>(null)
-let currentMainScrollTop = 0
-let savedMobileListScrollTop = 0
+const mobileDetailDrawerWidth = computed(() => Math.min(680, viewportWidth.value))
+let pushedMobileDetailHistory = false
+let pendingHistoryBack = false
+let pendingReopenMonitorId: string | null = null
 
-function onMainContentScroll(e: Event) {
-  const target = e.target as HTMLElement | null
-  if (target) currentMainScrollTop = target.scrollTop
+function clearMonitorQuery() {
+  if (route.query.monitor === undefined) return
+  const nextQuery = { ...route.query }
+  delete nextQuery.monitor
+  void router.replace({ query: nextQuery })
 }
 
-const showMonitorList = computed(() => isDesktop.value || !mobileDetailOpen.value)
-const showMonitorDetail = computed(() => isDesktop.value || mobileDetailOpen.value)
-
-function selectMonitor(id: string) {
-  selectedMonitorId.value = id
-  if (!isDesktop.value) {
-    savedMobileListScrollTop = currentMainScrollTop
-    mobileDetailOpen.value = true
-    void nextTick(() => {
-      mainContentRef.value?.scrollTo({ top: 0 })
-      currentMainScrollTop = 0
-    })
+function openMobileDetail(id: string, syncHistory = true) {
+  mobileDetailOpen.value = true
+  if (!syncHistory) return
+  if (pendingHistoryBack) {
+    pendingReopenMonitorId = id
+    return
+  }
+  if (route.query.monitor === id) return
+  if (route.query.monitor) {
+    void router.replace({ query: { ...route.query, monitor: id } })
+  } else {
+    pushedMobileDetailHistory = true
+    void router.push({ query: { ...route.query, monitor: id } })
   }
 }
 
-function closeMobileDetail() {
+function closeMobileDetail(syncHistory = true) {
   mobileDetailOpen.value = false
-  void nextTick(() => {
-    mainContentRef.value?.scrollTo({ top: savedMobileListScrollTop })
-    currentMainScrollTop = savedMobileListScrollTop
-  })
+  pendingReopenMonitorId = null
+  if (syncHistory && route.query.monitor) {
+    if (pushedMobileDetailHistory) {
+      pushedMobileDetailHistory = false
+      pendingHistoryBack = true
+      router.back()
+    } else {
+      clearMonitorQuery()
+    }
+    return
+  }
+  pushedMobileDetailHistory = false
+  pendingHistoryBack = false
+  if (!syncHistory) {
+    clearMonitorQuery()
+  }
 }
+
+function onMobileDetailDrawerToggle(show: boolean) {
+  if (!show) closeMobileDetail(true)
+}
+
+watch(
+  () => route.query.monitor,
+  (monId, prevMonId) => {
+    if (!monId && prevMonId) {
+      pendingHistoryBack = false
+      if (pendingReopenMonitorId) {
+        const reopenId = pendingReopenMonitorId
+        pendingReopenMonitorId = null
+        if (!isDesktop.value && activeTab.value === 'monitors' && authenticated.value) {
+          pushedMobileDetailHistory = true
+          void router.push({ query: { ...route.query, monitor: reopenId } })
+        }
+        return
+      }
+      if (mobileDetailOpen.value) {
+        pushedMobileDetailHistory = false
+        mobileDetailOpen.value = false
+      }
+      return
+    }
+    if (typeof monId === 'string' && monId && !isDesktop.value && activeTab.value === 'monitors' && authenticated.value) {
+      if (!mobileDetailOpen.value || selectedMonitorId.value !== monId) {
+        selectMonitor(monId, { syncHistory: false })
+      }
+    }
+  }
+)
 
 watch(isDesktop, (desktop) => {
   if (desktop) mobileNavOpen.value = false
-  mobileDetailOpen.value = false
+  if (mobileDetailOpen.value || route.query.monitor !== undefined) {
+    closeMobileDetail(false)
+  }
 })
 
 function onWindowResize() {
   viewportWidth.value = window.innerWidth
+  if (typeof window.matchMedia === 'function') {
+    hasFineHover.value = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  }
 }
 
 // Auth state
@@ -167,8 +213,19 @@ function tabFromQuery(): AdminTab {
 }
 const activeTab = ref<AdminTab>(tabFromQuery())
 watch(activeTab, (tab) => {
-  if (tab !== 'monitors') mobileDetailOpen.value = false
-  if (route.query.tab !== tab) router.replace({ query: { ...route.query, tab } })
+  if (tab !== 'monitors') {
+    mobileDetailOpen.value = false
+    pushedMobileDetailHistory = false
+    pendingHistoryBack = false
+    pendingReopenMonitorId = null
+  }
+  if (tab !== 'monitors' && route.query.monitor !== undefined) {
+    const nextQuery = { ...route.query, tab }
+    delete (nextQuery as Record<string, unknown>).monitor
+    void router.replace({ query: nextQuery })
+  } else if (route.query.tab !== tab) {
+    void router.replace({ query: { ...route.query, tab } })
+  }
 })
 watch(
   () => route.query.tab,
@@ -246,8 +303,11 @@ const webdavFiles = ref<WebDavBackupFile[]>([])
 const webdavFilesLoaded = ref(false)
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
-let syncingDashboard = false
+let dashboardRequestSeq = 0
 let detailRequestSeq = 0
+let detailAbortController: AbortController | null = null
+let inFlightDetailId: string | null = null
+let inFlightDetailSilent = false
 
 async function checkAuthStatus() {
   checkingAuth.value = true
@@ -299,15 +359,15 @@ async function handleLogin() {
 
 async function handleLogout() {
   await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' })
+  detailAbortController?.abort()
   authenticated.value = false
   selectedMonitorId.value = null
   selectedDetail.value = null
-  mobileDetailOpen.value = false
-  savedMobileListScrollTop = 0
+  closeMobileDetail(false)
 }
 
 async function loadDashboard(silent = false): Promise<boolean> {
-  syncingDashboard = true
+  const reqSeq = ++dashboardRequestSeq
   if (!silent) loadingDashboard.value = true
   try {
     const resp = await fetch('/api/admin/dashboard', { credentials: 'same-origin' })
@@ -325,6 +385,8 @@ async function loadDashboard(silent = false): Promise<boolean> {
       secretKeys: string[]
       globalSitePasswordSet: boolean
     }
+    if (reqSeq !== dashboardRequestSeq) return true
+
     monitors.value = data.monitors
     notificationChannels.value = data.notificationChannels
     statusPages.value = data.statusPages
@@ -341,62 +403,89 @@ async function loadDashboard(silent = false): Promise<boolean> {
     secretKeys.value = data.secretKeys
     globalSitePasswordSet.value = data.globalSitePasswordSet
 
+    const queryMonitorId = typeof route.query.monitor === 'string' ? route.query.monitor : null
     if (!selectedMonitorId.value && data.monitors.length > 0) {
-      selectedMonitorId.value = data.monitors[0].id
+      if (queryMonitorId && data.monitors.some((m) => m.id === queryMonitorId)) {
+        selectedMonitorId.value = queryMonitorId
+        if (!isDesktop.value && activeTab.value === 'monitors') {
+          openMobileDetail(queryMonitorId, false)
+        }
+      } else {
+        selectedMonitorId.value = data.monitors[0].id
+      }
     } else if (
       selectedMonitorId.value &&
       !data.monitors.some((m) => m.id === selectedMonitorId.value)
     ) {
       selectedMonitorId.value = data.monitors[0]?.id ?? null
+      if (!isDesktop.value && mobileDetailOpen.value) {
+        closeMobileDetail(false)
+      }
     }
 
-    if (selectedMonitorId.value) {
-      await loadMonitorDetail(selectedMonitorId.value, silent)
+    const targetId = selectedMonitorId.value
+    if (targetId) {
+      await loadMonitorDetail(targetId, silent)
     } else {
       selectedDetail.value = null
-      mobileDetailOpen.value = false
+      closeMobileDetail(false)
     }
     return true
   } catch (e: unknown) {
     if (!silent) toast.error(e instanceof Error ? e.message : t('admin.toast.loadFailed'))
     return true
   } finally {
-    syncingDashboard = false
-    loadingDashboard.value = false
+    if (reqSeq === dashboardRequestSeq) {
+      loadingDashboard.value = false
+    }
   }
 }
 
 async function loadMonitorDetail(id: string, silent = false) {
+  if (inFlightDetailId === id && !inFlightDetailSilent) return
+  detailAbortController?.abort()
+  const controller = new AbortController()
+  detailAbortController = controller
   const seq = ++detailRequestSeq
+  inFlightDetailId = id
+  inFlightDetailSilent = silent
   if (!silent) loadingDetail.value = true
   try {
     const resp = await fetch(`/api/admin/monitors/${encodeURIComponent(id)}`, {
       credentials: 'same-origin',
+      signal: controller.signal,
     })
     if (!resp.ok) return
     const detail = (await resp.json()) as AdminMonitorDetailResponse
-    if (seq === detailRequestSeq) {
+    if (seq === detailRequestSeq && selectedMonitorId.value === id) {
       selectedDetail.value = detail
     }
+  } catch (e: unknown) {
+    if (e instanceof DOMException && e.name === 'AbortError') return
   } finally {
     if (seq === detailRequestSeq) {
       loadingDetail.value = false
+      inFlightDetailId = null
+      inFlightDetailSilent = false
+      if (detailAbortController === controller) {
+        detailAbortController = null
+      }
     }
   }
 }
 
-watch(selectedMonitorId, (id) => {
-  if (syncingDashboard) return
-  if (!id) {
-    selectedDetail.value = null
-  } else {
-    const mon = monitors.value.find((m) => m.id === id)
-    if (mon) ensureMonitorGroupExpanded(mon)
-    if (authenticated.value) {
-      loadMonitorDetail(id)
-    }
+function selectMonitor(id: string, options?: { syncHistory?: boolean }) {
+  selectedMonitorId.value = id
+  const mon = monitors.value.find((m) => m.id === id)
+  if (mon) ensureMonitorGroupExpanded(mon)
+  if (!isDesktop.value) {
+    openMobileDetail(id, options?.syncHistory !== false)
   }
-})
+  if (authenticated.value) {
+    const alreadyLoaded = selectedDetail.value?.monitor.id === id && inFlightDetailId !== id
+    void loadMonitorDetail(id, alreadyLoaded)
+  }
+}
 
 onMounted(() => {
   window.addEventListener('resize', onWindowResize)
@@ -411,6 +500,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('resize', onWindowResize)
   if (refreshTimer) clearInterval(refreshTimer)
+  detailAbortController?.abort()
 })
 
 // Computed stats & filtered sidebar list
@@ -525,12 +615,6 @@ const groupedMonitors = computed(() => {
       downCount: countDown(items),
     }
   })
-})
-
-const selectedPushUrl = computed(() => {
-  const mon = selectedDetail.value?.monitor
-  if (!mon || mon.type !== 'push' || !mon.pushToken) return ''
-  return `${window.location.origin}/api/push/${mon.pushToken}?status=up&msg=OK&ping=`
 })
 
 const monitorNameMap = computed(() => {
@@ -898,6 +982,9 @@ async function cloneMonitor(id: string) {
   if (resp.ok && data.monitor) {
     toast.success(t('admin.toast.clonedMonitor', { name: data.monitor.name }))
     selectedMonitorId.value = data.monitor.id
+    if (!isDesktop.value && mobileDetailOpen.value) {
+      openMobileDetail(data.monitor.id, true)
+    }
     await loadDashboard(true)
   }
 }
@@ -923,7 +1010,7 @@ async function removeMonitor(mon: MonitorRecord) {
   if (resp.ok) {
     toast.success(t('admin.toast.deletedMonitor', { name: mon.name }))
     if (selectedMonitorId.value === mon.id) selectedMonitorId.value = null
-    if (!isDesktop.value) mobileDetailOpen.value = false
+    if (!isDesktop.value && mobileDetailOpen.value) closeMobileDetail(true)
     await loadDashboard(true)
   }
 }
@@ -942,6 +1029,20 @@ async function onMonitorSaved(mon: MonitorRecord) {
   monitorModalOpen.value = false
   ensureMonitorGroupExpanded(mon)
   selectedMonitorId.value = mon.id
+  const idx = monitors.value.findIndex((m) => m.id === mon.id)
+  if (idx >= 0) {
+    monitors.value = monitors.value.map((m) =>
+      m.id === mon.id ? { ...m, ...mon } : m
+    )
+  }
+  if (selectedDetail.value?.monitor.id === mon.id) {
+    selectedDetail.value = {
+      ...selectedDetail.value,
+      monitor: { ...selectedDetail.value.monitor, ...mon },
+    }
+  } else if (authenticated.value) {
+    void loadMonitorDetail(mon.id, false)
+  }
   toast.success(t('admin.toast.savedMonitor', { name: mon.name }))
   await loadDashboard(true)
 }
@@ -1334,12 +1435,6 @@ async function copyText(str: string) {
   toast.success(t('admin.copied'))
 }
 
-function getBadgeMarkdown(monitorId: string): string {
-  const origin = window.location.origin
-  const endpoint = encodeURIComponent(`${origin}/api/badge?id=${monitorId}`)
-  return `![Status](https://img.shields.io/endpoint?url=${endpoint})`
-}
-
 const menuOptions = computed<MenuOption[]>(() => [
   { key: 'monitors', label: t('admin.tabs.monitors'), icon: () => h(Activity, { class: 'h-4 w-4' }) },
   { key: 'status-pages', label: t('admin.tabs.statusPages'), icon: () => h(LayoutGrid, { class: 'h-4 w-4' }) },
@@ -1355,30 +1450,10 @@ function onSelectTab(key: string) {
 }
 
 function onSelectMobileTab(key: string) {
-  if (key === 'monitors') mobileDetailOpen.value = false
+  if (key === 'monitors' && mobileDetailOpen.value) closeMobileDetail(false)
   onSelectTab(key)
   mobileNavOpen.value = false
 }
-
-const fmtInterval = (sec: number) => formatDuration(sec, locale.value)
-const pct = (v: number | null) => (v !== null ? `${v}%` : '—')
-
-const eventColumns = computed<DataTableColumns<AdminMonitorDetailResponse['importantEvents'][number]>>(() => [
-  {
-    title: t('admin.monitors.eventsStatus'),
-    key: 'status',
-    width: 110,
-    render: (ev) => h(StatusBadge, { status: ev.status, size: 'sm' }),
-  },
-  {
-    title: t('admin.monitors.eventsTime'),
-    key: 'checkedAt',
-    width: 190,
-    render: (ev) => formatDateTime(ev.checkedAt, locale.value),
-  },
-  { title: t('admin.monitors.eventsLocation'), key: 'location', width: 110, render: (ev) => ev.location || '—' },
-  { title: t('admin.monitors.eventsMessage'), key: 'msg', ellipsis: { tooltip: true } },
-])
 
 const themeTooltip = computed(() =>
   t('nav.themeTooltip', {
@@ -1577,15 +1652,15 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
         </div>
       </NLayoutSider>
 
-      <NLayoutContent ref="mainContentRef" style="height: 100%" @scroll="onMainContentScroll">
+      <NLayoutContent style="height: 100%">
         <main class="mx-auto w-full min-w-0 max-w-6xl px-3 py-4 sm:px-5 sm:py-5">
           <!-- TAB 1: MONITORS -->
           <div v-if="activeTab === 'monitors'">
-            <div v-if="!isDesktop && !mobileDetailOpen" class="mb-3 flex items-center justify-between">
+            <div v-if="!isDesktop" class="mb-3 flex items-center justify-between">
               <h2 class="text-base font-bold">{{ t('admin.tabs.monitors') }}</h2>
             </div>
             <div class="grid gap-5 lg:grid-cols-12">
-            <div v-if="showMonitorList" data-testid="monitor-list-pane" class="flex min-w-0 flex-col gap-3 lg:col-span-4">
+            <div data-testid="monitor-list-pane" class="flex min-w-0 flex-col gap-3 lg:col-span-4">
               <NCard size="small" :bordered="true">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <NButton type="primary" class="flex-1" @click="openCreateMonitor">
@@ -1662,7 +1737,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                     <div
                       role="button"
                       tabindex="0"
-                      :draggable="canReorder"
+                      :draggable="canReorder && (reorderMode || allowHoverQuickActions)"
                       data-testid="monitor-group-header"
                       :data-group-key="group.groupKey"
                       class="group/hdr lg:sticky lg:top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-50/95 px-3 py-2 text-left backdrop-blur-sm transition hover:bg-slate-100/90 dark:bg-[#151d2e]/95 dark:hover:bg-white/[0.06]"
@@ -1701,8 +1776,9 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
 
                       <div class="flex shrink-0 items-center gap-1">
                         <div
+                          v-if="reorderMode || allowHoverQuickActions"
                           class="flex items-center gap-0.5 transition-opacity"
-                          :class="reorderMode ? 'opacity-100' : 'opacity-0 group-hover/hdr:opacity-100 group-focus-within/hdr:opacity-100'"
+                          :class="reorderMode ? 'opacity-100 pointer-events-auto' : 'pointer-events-none opacity-0 group-hover/hdr:pointer-events-auto group-hover/hdr:opacity-100 group-focus-within/hdr:pointer-events-auto group-focus-within/hdr:opacity-100'"
                         >
                           <button
                             type="button"
@@ -1761,7 +1837,7 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                         :key="mon.id"
                         role="button"
                         tabindex="0"
-                        :draggable="canReorder"
+                        :draggable="canReorder && (reorderMode || allowHoverQuickActions)"
                         data-testid="monitor-list-item"
                         :data-monitor-id="mon.id"
                         class="group/mon flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition"
@@ -1801,8 +1877,9 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
                           </div>
                           <div class="flex shrink-0 items-center gap-1">
                             <div
+                              v-if="reorderMode || allowHoverQuickActions"
                               class="flex items-center gap-0.5 transition-opacity"
-                              :class="reorderMode ? 'opacity-100' : 'opacity-0 group-hover/mon:opacity-100 group-focus-within/mon:opacity-100'"
+                              :class="reorderMode ? 'opacity-100 pointer-events-auto' : 'pointer-events-none opacity-0 group-hover/mon:pointer-events-auto group-hover/mon:opacity-100 group-focus-within/mon:pointer-events-auto group-focus-within/mon:opacity-100'"
                             >
                               <button
                                 type="button"
@@ -1862,167 +1939,23 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
               </NCard>
             </div>
 
-            <!-- Right Detail Pane -->
-            <section v-if="showMonitorDetail" data-testid="monitor-detail-pane" class="min-w-0 lg:col-span-8">
-              <div v-if="!isDesktop" class="mb-3 flex items-center justify-between gap-2">
-                <NButton
-                  size="small"
-                  quaternary
-                  data-testid="mobile-back-to-list"
-                  @click="closeMobileDetail"
-                >
-                  <template #icon><ArrowLeft class="h-4 w-4" /></template>
-                  {{ t('admin.monitors.backToList') }}
-                </NButton>
-              </div>
-
-              <NCard v-if="!selectedDetail && !loadingDetail" :bordered="true" class="min-h-[420px]" content-style="display:flex;align-items:center;justify-content:center">
-                <NEmpty :description="t('admin.selectMonitorPrompt')">
-                  <template #icon><Activity class="h-10 w-10" /></template>
-                  <template #extra>
-                    <NButton type="primary" @click="openCreateMonitor">
-                      <template #icon><Plus class="h-4 w-4" /></template>
-                      {{ t('admin.newMonitor') }}
-                    </NButton>
-                  </template>
-                </NEmpty>
-              </NCard>
-
-              <div v-else-if="loadingDetail && !selectedDetail" class="flex h-96 items-center justify-center"><NSpin size="large" /></div>
-
-              <div v-else-if="selectedDetail" class="space-y-4">
-                <NCard :bordered="true">
-                  <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-2.5">
-                        <h2 class="min-w-0 break-words text-lg font-bold sm:text-xl">{{ selectedDetail.monitor.name }}</h2>
-                        <StatusBadge :status="selectedDetail.monitor.currentStatus" :active="selectedDetail.monitor.active" />
-                        <NTag size="small" :bordered="false" class="font-mono uppercase">{{ selectedDetail.monitor.type }}</NTag>
-                      </div>
-                      <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                        <span v-if="selectedDetail.monitor.target" class="break-all font-mono">{{ selectedDetail.monitor.target }}</span>
-                        <span>{{ t('admin.monitors.intervalLabel', { interval: fmtInterval(selectedDetail.monitor.intervalSec) }) }}</span>
-                        <span>{{ t('admin.monitors.retriesLabel', { count: selectedDetail.monitor.maxRetries }) }}</span>
-                        <span v-if="selectedDetail.monitor.groupName">{{ t('admin.monitors.groupLabel', { group: selectedDetail.monitor.groupName }) }}</span>
-                      </div>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <NButton v-if="selectedDetail.monitor.type !== 'push'" type="primary" size="small" :loading="checkingSingle" @click="checkSingleMonitor(selectedDetail.monitor.id)">
-                        <template #icon><Play class="h-3.5 w-3.5" /></template>
-                        {{ t('admin.checkNow') }}
-                      </NButton>
-                      <NButton size="small" secondary @click="togglePauseMonitor(selectedDetail.monitor)">
-                        <template #icon>
-                          <Pause v-if="selectedDetail.monitor.active" class="h-3.5 w-3.5" />
-                          <Play v-else class="h-3.5 w-3.5" />
-                        </template>
-                        {{ selectedDetail.monitor.active ? t('admin.pause') : t('admin.resume') }}
-                      </NButton>
-                      <NButton size="small" secondary data-testid="detail-pin-btn" @click="togglePinMonitor(selectedDetail.monitor)">
-                        <template #icon>
-                          <PinOff v-if="selectedDetail.monitor.pinned" class="h-3.5 w-3.5" />
-                          <Pin v-else class="h-3.5 w-3.5" />
-                        </template>
-                        {{ selectedDetail.monitor.pinned ? t('admin.monitors.unpin') : t('admin.monitors.pin') }}
-                      </NButton>
-                      <NButton size="small" secondary @click="openEditMonitor(selectedDetail.monitor)">
-                        <template #icon><Pencil class="h-3.5 w-3.5" /></template>
-                        {{ t('admin.edit') }}
-                      </NButton>
-                      <NButton size="small" secondary @click="cloneMonitor(selectedDetail.monitor.id)">
-                        <template #icon><CopyPlus class="h-3.5 w-3.5" /></template>
-                        {{ t('admin.clone') }}
-                      </NButton>
-                      <NButton size="small" secondary @click="clearSingleMonitorHistory(selectedDetail.monitor)">
-                        <template #icon><RotateCcw class="h-3.5 w-3.5" /></template>
-                        {{ t('admin.clearHistory') }}
-                      </NButton>
-                      <NButton size="small" secondary type="error" @click="removeMonitor(selectedDetail.monitor)">
-                        <template #icon><Trash2 class="h-3.5 w-3.5" /></template>
-                        {{ t('admin.delete') }}
-                      </NButton>
-                    </div>
-                  </div>
-
-                  <div v-if="selectedDetail.monitor.type === 'push' && selectedPushUrl" class="mt-4 rounded-xl bg-slate-50 p-3.5 dark:bg-white/[0.04]">
-                    <div class="text-xs font-medium text-slate-600 dark:text-slate-300">{{ t('admin.pushUrlHint') }}</div>
-                    <div class="mt-2 flex items-center gap-2">
-                      <NInput :value="selectedPushUrl" readonly size="small" />
-                      <NButton size="small" secondary :aria-label="t('common.copy')" @click="copyText(selectedPushUrl)">
-                        <Copy class="h-3.5 w-3.5" />
-                      </NButton>
-                    </div>
-                  </div>
-
-                  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3 text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
-                    <span>ID: <code class="break-all font-mono">{{ selectedDetail.monitor.id }}</code></span>
-                    <NButton text type="primary" size="tiny" @click="copyText(getBadgeMarkdown(selectedDetail.monitor.id))">
-                      <Copy class="mr-1 h-3 w-3" />
-                      {{ t('admin.monitors.copyBadge') }}
-                    </NButton>
-                  </div>
-                </NCard>
-
-                <!-- KPI cards -->
-                <div class="tabular-nums grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <NCard size="small" :bordered="true">
-                    <NStatistic :label="t('status.currentPing')" :value="selectedDetail.latestPing !== null ? `${selectedDetail.latestPing} ms` : '—'" />
-                    <div v-if="selectedDetail.latestLocation" class="mt-0.5 truncate text-[11px] text-slate-400">{{ codeToCountry(selectedDetail.latestLocation) }}</div>
-                  </NCard>
-                  <NCard size="small" :bordered="true">
-                    <NStatistic :label="t('status.avgPing')" :value="selectedDetail.avgPing24h !== null ? `${selectedDetail.avgPing24h} ms` : '—'" />
-                    <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.last24h') }}</div>
-                  </NCard>
-                  <NCard size="small" :bordered="true">
-                    <NStatistic :label="t('admin.monitors.uptime24h')">
-                      <span :style="{ color: getUptimeColor(selectedDetail.uptime24h, true) }">{{ pct(selectedDetail.uptime24h) }}</span>
-                    </NStatistic>
-                    <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.uptime7d', { value: pct(selectedDetail.uptime7d) }) }}</div>
-                  </NCard>
-                  <NCard size="small" :bordered="true">
-                    <NStatistic :label="t('admin.monitors.uptime30d90d')">
-                      <span :style="{ color: getUptimeColor(selectedDetail.uptime30d, true) }">{{ pct(selectedDetail.uptime30d) }}</span>
-                    </NStatistic>
-                    <div class="mt-0.5 text-[11px] text-slate-400">{{ t('admin.monitors.uptime90d', { value: pct(selectedDetail.uptime90d) }) }}</div>
-                  </NCard>
-                </div>
-
-                <NCard size="small" :bordered="true">
-                  <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span class="font-semibold">{{ t('admin.monitors.recentHeartbeatsLast', { count: 60 }) }}</span>
-                    <span class="tabular-nums text-slate-400">{{ t('admin.monitors.everyInterval', { interval: fmtInterval(selectedDetail.monitor.intervalSec) }) }}</span>
-                  </div>
-                  <HeartbeatBar :heartbeats="selectedDetail.heartbeats" :slots="60" />
-                </NCard>
-
-                <NCard size="small" :bordered="true">
-                  <div class="space-y-5">
-                    <div>
-                      <div class="mb-2 text-xs font-semibold">{{ t('status.responseTimes') }}</div>
-                      <div v-if="!selectedDetail.heartbeats.some((h) => h.ping > 0)" class="py-8 text-center text-xs text-slate-400">{{ t('status.noHeartbeats') }}</div>
-                      <LatencyChart v-else :heartbeats="selectedDetail.heartbeats" height-class="h-44" />
-                    </div>
-                    <div class="border-t border-slate-200/70 pt-4 dark:border-white/10">
-                      <div class="mb-2 text-xs font-semibold">{{ t('status.dailyUptime90d') }}</div>
-                      <DailyUptimeBar :daily-stats="selectedDetail.dailyStats" :days="90" />
-                    </div>
-                  </div>
-                </NCard>
-
-                <NCard size="small" :bordered="true" :title="t('admin.recentEvents')" content-style="padding: 0">
-                  <NEmpty v-if="selectedDetail.importantEvents.length === 0" :description="t('admin.noEvents')" class="py-6" />
-                  <NDataTable
-                    v-else
-                    size="small"
-                    :columns="eventColumns"
-                    :data="selectedDetail.importantEvents"
-                    :row-key="(row: { id: number | string }) => row.id"
-                    :scroll-x="640"
-                    :bordered="false"
-                  />
-                </NCard>
-              </div>
+            <!-- Right Detail Pane (Desktop) -->
+            <section v-if="isDesktop" data-testid="monitor-detail-pane" class="min-w-0 lg:col-span-8">
+              <MonitorDetailPane
+                :detail="selectedDetail"
+                :loading="loadingDetail"
+                :checking-single="checkingSingle"
+                :selected-monitor-id="selectedMonitorId"
+                @create="openCreateMonitor"
+                @check="checkSingleMonitor"
+                @toggle-pause="togglePauseMonitor"
+                @toggle-pin="togglePinMonitor"
+                @edit="openEditMonitor"
+                @clone="cloneMonitor"
+                @clear-history="clearSingleMonitorHistory"
+                @delete="removeMonitor"
+                @copy="copyText"
+              />
             </section>
             </div>
           </div>
@@ -2433,6 +2366,40 @@ function maintStatus(m: MaintenanceRecord): 'active' | 'upcoming' | 'ended' {
     <NDrawer v-model:show="mobileNavOpen" placement="left" :width="260">
       <NDrawerContent :title="t('admin.header.title')" closable :native-scrollbar="false">
         <NMenu :value="activeTab" :options="menuOptions" @update:value="onSelectMobileTab" />
+      </NDrawerContent>
+    </NDrawer>
+
+    <!-- Mobile / Tablet Monitor Detail Drawer -->
+    <NDrawer
+      v-if="!isDesktop"
+      :show="mobileDetailOpen"
+      placement="right"
+      :width="mobileDetailDrawerWidth"
+      :auto-focus="false"
+      @update:show="onMobileDetailDrawerToggle"
+    >
+      <NDrawerContent
+        :title="t('admin.monitors.detailTitle')"
+        closable
+        :native-scrollbar="false"
+        data-testid="mobile-detail-drawer"
+      >
+        <MonitorDetailPane
+          :detail="selectedDetail"
+          :loading="loadingDetail"
+          :checking-single="checkingSingle"
+          :selected-monitor-id="selectedMonitorId"
+          in-drawer
+          @create="openCreateMonitor"
+          @check="checkSingleMonitor"
+          @toggle-pause="togglePauseMonitor"
+          @toggle-pin="togglePinMonitor"
+          @edit="openEditMonitor"
+          @clone="cloneMonitor"
+          @clear-history="clearSingleMonitorHistory"
+          @delete="removeMonitor"
+          @copy="copyText"
+        />
       </NDrawerContent>
     </NDrawer>
 

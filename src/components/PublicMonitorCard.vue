@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink, Info, BarChart3, ChevronDown } from '@lucide/vue'
+import { NButton, NTag, NTooltip } from 'naive-ui'
 import { getUptimeColor } from '@shared/color'
 import type { PublicMonitorInfo } from '@shared/types'
 import { codeToCountry } from '@/utils/iata'
 import StatusBadge from './StatusBadge.vue'
 import HeartbeatBar from './HeartbeatBar.vue'
 import DailyUptimeBar from './DailyUptimeBar.vue'
-import LatencyChart from './LatencyChart.vue'
+
+const LatencyChart = defineAsyncComponent(() => import('./LatencyChart.vue'))
 
 defineProps<{
   monitor: PublicMonitorInfo
@@ -21,8 +23,8 @@ const expandedDetails = ref(false)
 <template>
   <div class="py-4 first:pt-1 last:pb-1">
     <!-- Top row -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex min-w-0 flex-1 items-center gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <div class="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2 sm:min-w-0">
         <StatusBadge :status="monitor.currentStatus" size="sm" />
 
         <a
@@ -39,28 +41,29 @@ const expandedDetails = ref(false)
           {{ monitor.name }}
         </span>
 
-        <span
-          class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-500 dark:bg-white/[0.06] dark:text-slate-400"
-        >
+        <NTag size="tiny" :bordered="false" class="font-mono uppercase" style="flex-shrink: 0">
           {{ monitor.type }}
-        </span>
+        </NTag>
 
-        <span
-          v-if="monitor.description"
-          :title="monitor.description"
-          class="shrink-0 cursor-help text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-        >
-          <Info class="h-3.5 w-3.5" />
-        </span>
+        <NTooltip v-if="monitor.description" trigger="hover">
+          <template #trigger>
+            <span class="inline-flex shrink-0 cursor-help text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+              <Info class="h-3.5 w-3.5" />
+            </span>
+          </template>
+          {{ monitor.description }}
+        </NTooltip>
       </div>
 
-      <div class="tabular-nums flex shrink-0 items-center gap-2 text-xs sm:gap-3">
+      <div class="tabular-nums ml-auto flex shrink-0 items-center gap-2 text-xs sm:gap-3">
         <span
           v-if="monitor.latestPing !== null && monitor.latestPing > 0"
-          class="hidden rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 sm:inline-block dark:bg-white/[0.06] dark:text-slate-300"
+          class="hidden sm:inline-flex"
           :title="monitor.latestLocation ? codeToCountry(monitor.latestLocation) : ''"
         >
-          {{ monitor.latestPing }}ms<template v-if="monitor.latestLocation"> · {{ monitor.latestLocation }}</template>
+          <NTag size="small" :bordered="false" class="tabular-nums font-medium">
+            {{ monitor.latestPing }}ms<template v-if="monitor.latestLocation"> · {{ monitor.latestLocation }}</template>
+          </NTag>
         </span>
 
         <span
@@ -82,20 +85,23 @@ const expandedDetails = ref(false)
           <span class="font-normal text-slate-400">{{ t('status.uptime30d') }}</span>
         </span>
 
-        <button
+        <NButton
           v-if="!monitor.hideLatencyChart && (monitor.heartbeats.length > 0 || monitor.dailyStats.length > 0)"
-          type="button"
-          class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+          quaternary
+          size="tiny"
+          style="padding: 0 6px"
           :aria-label="expandedDetails ? t('status.collapseDetails') : t('status.expandDetails')"
           :title="expandedDetails ? t('status.collapseDetails') : t('status.expandDetails')"
           @click="expandedDetails = !expandedDetails"
         >
-          <BarChart3 class="h-3.5 w-3.5" />
-          <ChevronDown
-            class="h-3.5 w-3.5 transition-transform duration-150"
-            :class="{ 'rotate-180': expandedDetails }"
-          />
-        </button>
+          <span class="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+            <BarChart3 class="h-3.5 w-3.5" />
+            <ChevronDown
+              class="h-3.5 w-3.5 transition-transform duration-150"
+              :class="{ 'rotate-180': expandedDetails }"
+            />
+          </span>
+        </NButton>
       </div>
     </div>
 

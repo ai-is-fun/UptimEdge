@@ -2,7 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Sun, Moon, Monitor, RefreshCw, CalendarClock, Menu, X } from '@lucide/vue'
+import { Sun, Moon, Monitor, RefreshCw, CalendarClock, Menu } from '@lucide/vue'
+import { NButton, NDrawer, NDrawerContent } from 'naive-ui'
 import type { StatusPageLink } from '@shared/types'
 import { useTheme } from '@/composables/useTheme'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
@@ -39,6 +40,7 @@ const route = useRoute()
 const { themeMode, cycleTheme } = useTheme()
 
 const mobileMenuOpen = ref(false)
+const isIncidentsRoute = computed(() => route.path === '/incidents' || route.path.endsWith('/incidents'))
 
 watch(
   () => route.fullPath,
@@ -93,103 +95,113 @@ const themeTitle = computed(() =>
           </div>
         </RouterLink>
 
-        <nav class="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
-          <template v-for="(item, idx) in links" :key="idx">
-            <a
+        <nav class="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <span
+            v-for="(item, idx) in links"
+            :key="idx"
+            class="hidden md:inline-flex"
+          >
+            <NButton
+              tag="a"
               :href="item.url"
               :target="item.url.startsWith('/') ? undefined : '_blank'"
               rel="noopener noreferrer"
-              class="hidden shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition md:inline-flex"
-              :class="
-                item.highlight
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-              "
+              :type="item.highlight ? 'primary' : 'default'"
+              :quaternary="!item.highlight"
+              size="small"
             >
               {{ item.label }}
-            </a>
-          </template>
+            </NButton>
+          </span>
 
           <RouterLink
             v-if="showIncidents"
             :to="incidentsTo"
-            class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 transition sm:p-2"
-            :class="
-              route.path === '/incidents' || route.path.endsWith('/incidents')
-                ? 'bg-slate-900/5 text-slate-900 dark:bg-white/10 dark:text-white'
-                : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-            "
-            :title="t('nav.incidents')"
-            :aria-label="t('nav.incidents')"
-            data-testid="nav-incidents"
+            custom
+            v-slot="{ href, navigate }"
           >
-            <CalendarClock class="h-4 w-4" aria-hidden="true" />
+            <NButton
+              tag="a"
+              :href="href"
+              :secondary="isIncidentsRoute"
+              :quaternary="!isIncidentsRoute"
+              size="small"
+              style="padding: 0 7px"
+              :title="t('nav.incidents')"
+              :aria-label="t('nav.incidents')"
+              data-testid="nav-incidents"
+              @click="navigate"
+            >
+              <template #icon><CalendarClock class="h-4 w-4" aria-hidden="true" /></template>
+            </NButton>
           </RouterLink>
 
-          <button
+          <NButton
             v-if="showRefresh"
-            type="button"
-            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            quaternary
+            size="small"
+            style="padding: 0 7px"
+            :loading="refreshing"
             :title="t('nav.refresh')"
             :aria-label="t('nav.refresh')"
-            :disabled="refreshing"
             @click="emit('refresh')"
           >
-            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': refreshing }" />
-          </button>
+            <template #icon><RefreshCw class="h-4 w-4" /></template>
+          </NButton>
 
           <LanguageSwitcher />
 
-          <button
-            type="button"
-            class="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+          <NButton
+            quaternary
+            size="small"
+            style="padding: 0 7px"
             :title="themeTitle"
             :aria-label="themeTitle"
             @click="cycleTheme"
           >
-            <Sun v-if="themeMode === 'light'" class="h-4 w-4" />
-            <Moon v-else-if="themeMode === 'dark'" class="h-4 w-4" />
-            <Monitor v-else class="h-4 w-4" />
-          </button>
+            <template #icon>
+              <Sun v-if="themeMode === 'light'" class="h-4 w-4" />
+              <Moon v-else-if="themeMode === 'dark'" class="h-4 w-4" />
+              <Monitor v-else class="h-4 w-4" />
+            </template>
+          </NButton>
 
-          <button
-            v-if="links.length > 0"
-            type="button"
-            class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            :aria-label="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
-            :title="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
-            :aria-expanded="mobileMenuOpen"
-            @click="mobileMenuOpen = !mobileMenuOpen"
-          >
-            <X v-if="mobileMenuOpen" class="h-4 w-4" />
-            <Menu v-else class="h-4 w-4" />
-          </button>
+          <span v-if="links.length > 0" class="md:hidden">
+            <NButton
+              quaternary
+              size="small"
+              style="padding: 0 7px"
+              :aria-label="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
+              :title="mobileMenuOpen ? t('nav.closeMenu') : t('nav.menu')"
+              :aria-expanded="mobileMenuOpen"
+              @click="mobileMenuOpen = !mobileMenuOpen"
+            >
+              <template #icon><Menu class="h-4 w-4" /></template>
+            </NButton>
+          </span>
         </nav>
       </div>
     </header>
 
-    <div
-      v-if="mobileMenuOpen && links.length > 0"
-      class="border-b border-slate-200/80 bg-white/95 px-3 py-3 shadow-sm backdrop-blur-md md:hidden dark:border-white/10 dark:bg-[#0b0f17]/95"
-    >
-      <div class="mx-auto flex max-w-5xl flex-col gap-1">
-        <a
-          v-for="(item, idx) in links"
-          :key="idx"
-          :href="item.url"
-          :target="item.url.startsWith('/') ? undefined : '_blank'"
-          rel="noopener noreferrer"
-          class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition"
-          :class="
-            item.highlight
-              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-              : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
-          "
-          @click="mobileMenuOpen = false"
-        >
-          {{ item.label }}
-        </a>
-      </div>
-    </div>
+    <NDrawer v-if="links.length > 0" v-model:show="mobileMenuOpen" placement="right" :width="260">
+      <NDrawerContent :title="title" closable :native-scrollbar="false">
+        <div class="flex flex-col gap-2">
+          <NButton
+            v-for="(item, idx) in links"
+            :key="idx"
+            tag="a"
+            :href="item.url"
+            :target="item.url.startsWith('/') ? undefined : '_blank'"
+            rel="noopener noreferrer"
+            block
+            :type="item.highlight ? 'primary' : 'default'"
+            :secondary="!item.highlight"
+            @click="mobileMenuOpen = false"
+          >
+            {{ item.label }}
+          </NButton>
+        </div>
+      </NDrawerContent>
+    </NDrawer>
   </div>
 </template>

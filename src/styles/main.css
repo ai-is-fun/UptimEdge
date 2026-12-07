@@ -147,3 +147,11 @@
 .btn-danger:hover:not(:disabled) {
   background-color: rgba(239, 68, 68, 0.18);
 }
+
+/* Prevent fading-out Naive UI drawer masks/panels from swallowing immediate clicks after saving/closing */
+.n-drawer-mask.fade-in-transition-leave-active,
+.n-drawer.slide-in-from-right-transition-leave-active,
+.n-drawer.slide-in-from-left-transition-leave-active {
+  pointer-events: none !important;
+}
+

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock, ArrowRight } from '@lucide/vue'
+import { NAlert, NButton, NCard, NInput } from 'naive-ui'
 
 const props = defineProps<{
   slug: string
@@ -44,7 +45,7 @@ async function submit() {
 
 <template>
   <div class="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-3 sm:px-4">
-    <div class="surface-card w-full rounded-2xl p-5 sm:p-7">
+    <NCard class="w-full" :bordered="true" content-style="padding: 1.5rem">
       <div
         class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200"
       >
@@ -58,22 +59,20 @@ async function submit() {
       </p>
 
       <form class="mt-6 space-y-3" @submit.prevent="submit">
-        <input
-          v-model="password"
+        <NInput
+          v-model:value="password"
           type="password"
+          show-password-on="click"
           autocomplete="current-password"
-          class="input-base"
           :placeholder="t('auth.passwordPlaceholder')"
-          required
+          :status="errorMsg ? 'error' : undefined"
         />
-        <p v-if="errorMsg" class="text-xs font-medium text-red-600 dark:text-red-400">
-          {{ errorMsg }}
-        </p>
-        <button type="submit" class="btn-primary w-full" :disabled="submitting">
-          <span>{{ t('auth.unlock') }}</span>
-          <ArrowRight class="h-4 w-4" />
-        </button>
+        <NAlert v-if="errorMsg" type="error" :show-icon="false">{{ errorMsg }}</NAlert>
+        <NButton type="primary" attr-type="submit" block :loading="submitting" :disabled="!password">
+          <template #icon><ArrowRight class="h-4 w-4" /></template>
+          {{ t('auth.unlock') }}
+        </NButton>
       </form>
-    </div>
+    </NCard>
   </div>
 </template>

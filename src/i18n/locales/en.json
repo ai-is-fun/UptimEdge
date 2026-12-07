@@ -217,6 +217,7 @@
       "moreActions": "More Actions",
       "selectMonitor": "Select Monitor",
       "backToList": "Back to Monitors",
+      "detailTitle": "Monitor Details",
       "eventsStatus": "Status",
       "eventsTime": "Time",
       "eventsLocation": "Location",

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { CalendarCheck2, ChevronLeft, ChevronRight } from '@lucide/vue'
+import { NButton, NCard, NEmpty, NSelect, NSkeleton } from 'naive-ui'
 import type { PublicStatusPageResponse } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
@@ -27,6 +28,11 @@ function getMonthFromHash(): string {
 
 const selectedMonth = ref(getMonthFromHash())
 const selectedMonitor = ref('')
+
+const monitorFilterOptions = computed(() => [
+  { label: t('incidents.allMonitors'), value: '' },
+  ...(payload.value?.monitors ?? []).map((m) => ({ label: m.name, value: m.id })),
+])
 
 function onHashChange() {
   selectedMonth.value = getMonthFromHash()
@@ -118,29 +124,32 @@ const filtered = computed(() => {
             {{ t('incidents.title') }}
           </h1>
 
-          <select v-model="selectedMonitor" class="input-base sm:max-w-xs" :aria-label="t('status.filterMonitor')">
-            <option value="">{{ t('incidents.allMonitors') }}</option>
-            <option v-for="m in payload?.monitors ?? []" :key="m.id" :value="m.id">
-              {{ m.name }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="loading" class="surface-card h-44 animate-pulse rounded-2xl" />
-
-        <div v-else-if="filtered.length === 0" class="surface-card rounded-2xl p-8 text-center sm:p-10">
-          <div
-            class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-          >
-            <CalendarCheck2 class="h-5 w-5" />
+          <div class="w-full min-w-0 sm:w-64">
+            <NSelect
+              v-model:value="selectedMonitor"
+              :options="monitorFilterOptions"
+              :aria-label="t('status.filterMonitor')"
+              data-testid="incidents-monitor-filter"
+            />
           </div>
-          <h2 class="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {{ t('incidents.noIncidentsTitle') }}
-          </h2>
-          <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {{ t('incidents.noIncidentsDesc') }}
-          </p>
         </div>
+
+        <NCard v-if="loading" :bordered="true">
+          <NSkeleton text :repeat="4" />
+        </NCard>
+
+        <NCard v-else-if="filtered.length === 0" :bordered="true" content-style="padding: 2rem 1.5rem">
+          <NEmpty :description="t('incidents.noIncidentsTitle')">
+            <template #icon>
+              <CalendarCheck2 class="h-7 w-7 text-emerald-500" />
+            </template>
+            <template #extra>
+              <p class="text-sm text-slate-500 dark:text-slate-400">
+                {{ t('incidents.noIncidentsDesc') }}
+              </p>
+            </template>
+          </NEmpty>
+        </NCard>
 
         <div v-else class="space-y-3">
           <MaintenanceCard
@@ -152,27 +161,19 @@ const filtered = computed(() => {
         </div>
 
         <div class="mt-6 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            class="btn-secondary whitespace-nowrap !px-2.5 !py-1.5 text-xs sm:!px-3.5 sm:!py-2 sm:text-sm"
-            @click="shiftMonth(-1)"
-          >
-            <ChevronLeft class="h-4 w-4 shrink-0" />
-            <span>{{ t('incidents.prevMonth') }}</span>
-          </button>
+          <NButton size="small" secondary @click="shiftMonth(-1)">
+            <template #icon><ChevronLeft class="h-4 w-4" /></template>
+            {{ t('incidents.prevMonth') }}
+          </NButton>
 
           <span class="tabular-nums shrink-0 text-sm font-semibold text-slate-800 sm:text-base dark:text-slate-200">
             {{ selectedMonth }}
           </span>
 
-          <button
-            type="button"
-            class="btn-secondary whitespace-nowrap !px-2.5 !py-1.5 text-xs sm:!px-3.5 sm:!py-2 sm:text-sm"
-            @click="shiftMonth(1)"
-          >
-            <span>{{ t('incidents.nextMonth') }}</span>
-            <ChevronRight class="h-4 w-4 shrink-0" />
-          </button>
+          <NButton size="small" secondary icon-placement="right" @click="shiftMonth(1)">
+            <template #icon><ChevronRight class="h-4 w-4" /></template>
+            {{ t('incidents.nextMonth') }}
+          </NButton>
         </div>
       </section>
     </main>

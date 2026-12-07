@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { NSpin } from 'naive-ui'
 import type { PublicSiteInfoResponse } from '@shared/types'
-import LandingPageView from '@/views/LandingPageView.vue'
-import StatusPageView from '@/views/StatusPageView.vue'
+
+const LandingPageView = defineAsyncComponent(() => import('@/views/LandingPageView.vue'))
+const StatusPageView = defineAsyncComponent(() => import('@/views/StatusPageView.vue'))
 
 const hasEmbedHash = ref(Boolean(window.location.hash.replace(/^#/, '')))
 const site = ref<PublicSiteInfoResponse | null>(null)
@@ -45,7 +47,7 @@ onUnmounted(() => {
 <template>
   <StatusPageView v-if="hasEmbedHash" />
   <div v-else-if="loading" class="flex min-h-screen items-center justify-center">
-    <div class="h-6 w-6 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+    <NSpin size="medium" />
   </div>
   <StatusPageView v-else-if="site?.homePageMode === 'status'" />
   <LandingPageView v-else-if="site" :site="site" />

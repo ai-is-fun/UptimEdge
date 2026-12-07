@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Activity,
 } from '@lucide/vue'
+import { NAlert, NButton, NCard, NEmpty, NSkeleton } from 'naive-ui'
 import { STATUS, type PublicMonitorInfo, type PublicStatusPageResponse } from '@shared/types'
 import { normalizeGroupKey, orderGroupKeys } from '@shared/sorting'
 import { formatDateTime } from '@/utils/time'
@@ -267,13 +268,15 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
 <template>
   <!-- Single-monitor iframe embed mode: /#monitor-id or /status/:slug#monitor-id -->
   <div v-if="hashMonitorId && !authLocked" class="mx-auto max-w-3xl p-4">
-    <div v-if="loading" class="py-8 text-center text-sm text-slate-400">{{ t('common.loading') }}</div>
-    <div v-else-if="!embeddedMonitor" class="text-sm font-semibold text-red-600 dark:text-red-400">
+    <NCard v-if="loading" size="small" :bordered="true">
+      <NSkeleton text :repeat="2" />
+    </NCard>
+    <NAlert v-else-if="!embeddedMonitor" type="error" :bordered="true">
       {{ t('status.monitorNotFound', { id: hashMonitorId }) }}
-    </div>
-    <div v-else class="surface-card rounded-2xl px-5 py-2">
+    </NAlert>
+    <NCard v-else size="small" :bordered="true">
       <PublicMonitorCard :monitor="embeddedMonitor" />
-    </div>
+    </NCard>
   </div>
 
   <!-- Full Status Page -->
@@ -297,25 +300,36 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
         @unlocked="fetchStatusPage({ force: true })"
       />
 
-      <div v-else-if="loading" class="mx-auto mt-10 max-w-5xl space-y-4 px-4">
-        <div class="surface-card h-40 animate-pulse rounded-2xl" />
-        <div class="surface-card h-64 animate-pulse rounded-2xl" />
+      <div v-else-if="loading" class="mx-auto mt-10 max-w-5xl space-y-4 px-3 sm:px-4">
+        <NCard :bordered="true">
+          <NSkeleton text :repeat="3" />
+        </NCard>
+        <NCard :bordered="true">
+          <NSkeleton text :repeat="5" />
+        </NCard>
       </div>
 
-      <div v-else-if="notFound" class="mx-auto mt-16 max-w-md px-4 text-center">
-        <div class="surface-card rounded-2xl p-8">
-          <AlertCircle class="mx-auto h-10 w-10 text-slate-400" />
-          <h1 class="mt-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
-            {{ t('status.pageNotFound') }}
-          </h1>
-          <RouterLink to="/" class="btn-secondary mt-5">{{ t('common.backHome') }}</RouterLink>
-        </div>
+      <div v-else-if="notFound" class="mx-auto mt-16 max-w-md px-3 text-center sm:px-4">
+        <NCard :bordered="true" content-style="padding: 2rem">
+          <NEmpty :description="t('status.pageNotFound')">
+            <template #icon>
+              <AlertCircle class="h-10 w-10 text-slate-400" />
+            </template>
+            <template #extra>
+              <RouterLink to="/" custom v-slot="{ href, navigate }">
+                <NButton tag="a" :href="href" secondary @click="navigate">
+                  {{ t('common.backHome') }}
+                </NButton>
+              </RouterLink>
+            </template>
+          </NEmpty>
+        </NCard>
       </div>
 
-      <div v-else-if="errorMsg" class="mx-auto mt-10 max-w-5xl px-4">
-        <div class="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-950/35 dark:text-red-200">
+      <div v-else-if="errorMsg" class="mx-auto mt-10 max-w-5xl px-3 sm:px-4">
+        <NAlert type="error" :bordered="true">
           {{ errorMsg }}
-        </div>
+        </NAlert>
       </div>
 
       <template v-else-if="payload">
@@ -341,85 +355,87 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
           </section>
 
           <div class="mx-auto mt-14 max-w-lg px-3 sm:px-4">
-            <div class="surface-card rounded-2xl px-5 py-8 text-center sm:px-6 sm:py-10">
-              <div
-                class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-              >
-                <Activity class="h-6 w-6" />
-              </div>
-              <h1 class="text-xl font-semibold text-slate-900 dark:text-slate-100">
-                {{ t('status.noMonitorsTitle') }}
-              </h1>
-              <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                {{ t('status.noMonitorsDesc') }}
-              </p>
-            </div>
+            <NCard :bordered="true" content-style="padding: 2rem 1.5rem">
+              <NEmpty :description="t('status.noMonitorsTitle')">
+                <template #icon>
+                  <Activity class="h-8 w-8 text-emerald-500" />
+                </template>
+                <template #extra>
+                  <p class="text-sm text-slate-500 dark:text-slate-400">
+                    {{ t('status.noMonitorsDesc') }}
+                  </p>
+                </template>
+              </NEmpty>
+            </NCard>
           </div>
         </template>
 
         <template v-else>
           <!-- Hero Summary Banner -->
           <section class="mx-auto mt-5 max-w-5xl px-3 sm:mt-8 sm:px-4">
-            <div class="surface-card rounded-2xl px-4 py-5 text-center sm:px-6 sm:py-7">
-              <div
-                class="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl"
-                :class="{
-                  'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400': heroKind === 'up',
-                  'bg-amber-500/12 text-amber-600 dark:text-amber-400': heroKind === 'partial',
-                  'bg-sky-500/12 text-sky-600 dark:text-sky-400': heroKind === 'maintenance',
-                  'bg-red-500/12 text-red-600 dark:text-red-400': heroKind === 'down',
-                  'bg-slate-500/10 text-slate-500 dark:text-slate-400': heroKind === 'empty',
-                }"
-              >
-                <CheckCircle2 v-if="heroKind === 'up'" class="h-8 w-8" />
-                <AlertTriangle v-else-if="heroKind === 'maintenance'" class="h-8 w-8" />
-                <Clock v-else-if="heroKind === 'empty'" class="h-8 w-8" />
-                <AlertCircle v-else class="h-8 w-8" />
-              </div>
-
-              <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
-                {{ heroTitle }}
-              </h1>
-
-              <p
-                v-if="payload.page.description"
-                class="mx-auto mt-2 max-w-xl text-sm text-slate-500 dark:text-slate-400"
-              >
-                {{ payload.page.description }}
-              </p>
-
-              <p
-                v-if="payload.summary.lastCheckedAt > 0"
-                class="tabular-nums mt-2.5 text-xs font-medium text-slate-400 dark:text-slate-500"
-              >
-                {{
-                  t('status.lastUpdated', {
-                    date: formatDateTime(payload.summary.lastCheckedAt, locale),
-                    seconds: Math.max(0, currentSec - payload.summary.lastCheckedAt),
-                  })
-                }}
-              </p>
-
-              <div v-if="upcomingMaintenances.length > 0" class="mt-3">
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
-                  @click="expandUpcoming = !expandUpcoming"
+            <NCard :bordered="true" class="text-center">
+              <div class="py-1 sm:py-2">
+                <div
+                  class="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl"
+                  :class="{
+                    'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400': heroKind === 'up',
+                    'bg-amber-500/12 text-amber-600 dark:text-amber-400': heroKind === 'partial',
+                    'bg-sky-500/12 text-sky-600 dark:text-sky-400': heroKind === 'maintenance',
+                    'bg-red-500/12 text-red-600 dark:text-red-400': heroKind === 'down',
+                    'bg-slate-500/10 text-slate-500 dark:text-slate-400': heroKind === 'empty',
+                  }"
                 >
-                  <span>
-                    {{
-                      t(
-                        'status.upcomingMaintenance',
-                        { count: upcomingMaintenances.length },
-                        upcomingMaintenances.length
-                      )
-                    }}
-                  </span>
-                  <ChevronUp v-if="expandUpcoming" class="h-3.5 w-3.5" />
-                  <ChevronDown v-else class="h-3.5 w-3.5" />
-                </button>
+                  <CheckCircle2 v-if="heroKind === 'up'" class="h-8 w-8" />
+                  <AlertTriangle v-else-if="heroKind === 'maintenance'" class="h-8 w-8" />
+                  <Clock v-else-if="heroKind === 'empty'" class="h-8 w-8" />
+                  <AlertCircle v-else class="h-8 w-8" />
+                </div>
+
+                <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
+                  {{ heroTitle }}
+                </h1>
+
+                <p
+                  v-if="payload.page.description"
+                  class="mx-auto mt-2 max-w-xl text-sm text-slate-500 dark:text-slate-400"
+                >
+                  {{ payload.page.description }}
+                </p>
+
+                <p
+                  v-if="payload.summary.lastCheckedAt > 0"
+                  class="tabular-nums mt-2.5 text-xs font-medium text-slate-400 dark:text-slate-500"
+                >
+                  {{
+                    t('status.lastUpdated', {
+                      date: formatDateTime(payload.summary.lastCheckedAt, locale),
+                      seconds: Math.max(0, currentSec - payload.summary.lastCheckedAt),
+                    })
+                  }}
+                </p>
+
+                <div v-if="upcomingMaintenances.length > 0" class="mt-3">
+                  <NButton
+                    size="tiny"
+                    secondary
+                    round
+                    @click="expandUpcoming = !expandUpcoming"
+                  >
+                    <span>
+                      {{
+                        t(
+                          'status.upcomingMaintenance',
+                          { count: upcomingMaintenances.length },
+                          upcomingMaintenances.length
+                        )
+                      }}
+                    </span>
+                    <ChevronUp v-if="expandUpcoming" class="ml-1 h-3.5 w-3.5" />
+                    <ChevronDown v-else class="ml-1 h-3.5 w-3.5" />
+                  </NButton>
+                </div>
               </div>
-            </div>
+            </NCard>
 
             <div v-if="expandUpcoming && upcomingMaintenances.length > 0" class="mt-3 space-y-3">
               <MaintenanceCard
@@ -444,14 +460,16 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
           <!-- Monitors Section -->
           <section class="mx-auto mt-6 max-w-5xl px-3 sm:px-4">
             <div v-if="displayGroups.length > 0" class="space-y-3.5">
-              <div
+              <NCard
                 v-for="group in displayGroups"
                 :key="group.name"
-                class="surface-card rounded-2xl"
+                :bordered="true"
+                content-style="padding: 0"
               >
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-t-2xl px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5 sm:py-4 dark:hover:bg-white/[0.02]"
+                  class="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5 sm:py-4 dark:hover:bg-white/[0.02]"
+                  :class="expandedGroups.includes(group.name) ? 'rounded-t-[14px]' : 'rounded-[14px]'"
                   @click="toggleGroup(group.name)"
                 >
                   <span class="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-slate-100">{{
@@ -482,19 +500,22 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
                     :monitor="mon"
                   />
                 </div>
-              </div>
+              </NCard>
             </div>
 
-            <div
+            <NCard
               v-else
-              class="surface-card divide-y divide-slate-200/70 rounded-2xl px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10"
+              :bordered="true"
+              content-style="padding: 0"
             >
-              <PublicMonitorCard
-                v-for="mon in payload.monitors"
-                :key="mon.id"
-                :monitor="mon"
-              />
-            </div>
+              <div class="divide-y divide-slate-200/70 px-3.5 py-1.5 sm:px-5 sm:py-2 dark:divide-white/10">
+                <PublicMonitorCard
+                  v-for="mon in payload.monitors"
+                  :key="mon.id"
+                  :monitor="mon"
+                />
+              </div>
+            </NCard>
           </section>
         </template>
       </template>
