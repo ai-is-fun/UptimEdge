@@ -20,11 +20,6 @@ const importFileInput = ref<HTMLInputElement | null>(null)
 
 const timezoneOptions = computed(() => buildTimezoneOptions(dashboardStore.settings.timezone))
 
-const homeModeOptions = computed(() => [
-  { label: t('admin.settings.homeModeLanding'), value: 'landing' },
-  { label: t('admin.settings.homeModeStatus'), value: 'status' },
-])
-
 async function saveGlobalSettings() {
   savingSettings.value = true
   try {
@@ -32,7 +27,6 @@ async function saveGlobalSettings() {
       timezone: dashboardStore.settings.timezone,
       heartbeatRetentionDays: dashboardStore.settings.heartbeatRetentionDays,
       defaultStatusPageSlug: dashboardStore.settings.defaultStatusPageSlug,
-      homePageMode: dashboardStore.settings.homePageMode,
     })
     toast.success(t('admin.toast.settingsSaved'))
   } catch (e: unknown) {
@@ -126,17 +120,6 @@ async function handleClearAllHeartbeats() {
             :min="1"
             :max="90"
             :precision="0"
-            class="w-full"
-          />
-        </div>
-        <div class="min-w-0 sm:col-span-2">
-          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-            {{ t('admin.settings.homeModeLabel') }}
-          </label>
-          <NSelect
-            v-model:value="dashboardStore.settings.homePageMode"
-            :options="homeModeOptions"
-            data-testid="home-mode-select"
             class="w-full"
           />
         </div>

@@ -37,7 +37,7 @@ const payload = ref<PublicStatusPageResponse | null>(null)
 
 const nowSec = ref(Math.floor(Date.now() / 1000))
 const expandUpcoming = ref(false)
-const hashMonitorId = ref(window.location.hash.replace(/^#/, ''))
+const hashMonitorId = ref((route.hash || window.location.hash).replace(/^#/, ''))
 
 let etag: string | null = null
 let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -290,8 +290,8 @@ function groupStatusClass(items: PublicMonitorInfo[]): string {
       :title="payload?.page.title || 'UptimEdge'"
       :logo-url="payload?.page.logoUrl"
       :links="payload?.page.links"
-      :home-to="slug ? `/s/${slug}` : route.path.startsWith('/s') ? '/s' : '/'"
-      :incidents-to="slug ? `/s/${slug}/incidents` : route.path.startsWith('/s') ? '/s/incidents' : '/incidents'"
+      :home-to="slug ? `/s/${slug}` : '/s'"
+      :incidents-to="slug ? `/s/${slug}/incidents` : '/s/incidents'"
       :refreshing="refreshing"
       :show-refresh="!authLocked && Boolean(payload)"
       @refresh="loadStatusPage({ silent: true, force: true })"

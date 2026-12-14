@@ -4,13 +4,8 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Activity, ArrowRight, Bell, Cloud, ExternalLink, Globe, Layers, Zap } from '@lucide/vue'
 import { NButton, NCard, NTag } from 'naive-ui'
-import type { PublicSiteInfoResponse } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
-
-defineProps<{
-  site: PublicSiteInfoResponse
-}>()
 
 const { t } = useI18n()
 
@@ -79,12 +74,7 @@ onMounted(() => {
                 <ExternalLink class="ml-1.5 h-3.5 w-3.5 opacity-80" />
               </NButton>
 
-              <RouterLink
-                v-if="site.defaultStatusPageSlug"
-                to="/s"
-                custom
-                v-slot="{ href, navigate }"
-              >
+              <RouterLink to="/s" custom v-slot="{ href, navigate }">
                 <NButton
                   tag="a"
                   :href="href"

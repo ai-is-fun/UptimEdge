@@ -18,7 +18,16 @@ function resolveLegacyAdminRedirect(to: RouteLocationGeneric) {
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
+    {
+      path: '/',
+      name: 'home',
+      beforeEnter: (to) => {
+        if (to.hash && to.hash.length > 1) {
+          return { path: '/s', hash: to.hash, replace: true }
+        }
+      },
+      component: () => import('@/views/LandingPageView.vue'),
+    },
     {
       path: '/s',
       name: 'status-default',

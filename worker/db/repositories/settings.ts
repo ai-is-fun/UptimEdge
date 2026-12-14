@@ -1,4 +1,4 @@
-import type { GlobalSettings, HomePageMode, WebDavBackupConfig } from '@shared/types'
+import type { GlobalSettings, WebDavBackupConfig } from '@shared/types'
 import { normalizeWebDavConfig } from '@shared/schemas/settings'
 import { createDb } from '../client'
 import { settings as settingsTable } from '../schema'
@@ -9,14 +9,11 @@ export async function getGlobalSettings(d1: D1Database): Promise<GlobalSettings>
   const rows = await db.select().from(settingsTable).all()
   const map = new Map(rows.map((r) => [r.key, r.value]))
   const retention = Number(map.get('heartbeatRetentionDays'))
-  const rawHomeMode = map.get('homePageMode')
-  const homePageMode: HomePageMode = rawHomeMode === 'status' ? 'status' : 'landing'
 
   return {
     timezone: map.get('timezone') || 'UTC',
     heartbeatRetentionDays: Number.isFinite(retention) && retention >= 1 ? retention : 14,
     defaultStatusPageSlug: map.get('defaultStatusPageSlug') || 'default',
-    homePageMode,
     groupOrder: normalizeStringList(safeJsonParse<unknown>(map.get('groupOrder'), [])),
     pinnedGroups: normalizeStringList(safeJsonParse<unknown>(map.get('pinnedGroups'), [])),
     webdav: normalizeWebDavConfig(safeJsonParse<unknown>(map.get('webdav'), {})),
@@ -65,10 +62,6 @@ export async function saveGlobalSettings(
         ? Math.max(1, Math.min(90, Math.round(Number(patch.heartbeatRetentionDays) || 14)))
         : current.heartbeatRetentionDays,
     defaultStatusPageSlug: patch.defaultStatusPageSlug?.trim() || current.defaultStatusPageSlug,
-    homePageMode:
-      patch.homePageMode === 'landing' || patch.homePageMode === 'status'
-        ? patch.homePageMode
-        : current.homePageMode,
     groupOrder:
       patch.groupOrder !== undefined ? normalizeStringList(patch.groupOrder) : current.groupOrder,
     pinnedGroups:
@@ -82,7 +75,6 @@ export async function saveGlobalSettings(
     ['timezone', merged.timezone],
     ['heartbeatRetentionDays', String(merged.heartbeatRetentionDays)],
     ['defaultStatusPageSlug', merged.defaultStatusPageSlug],
-    ['homePageMode', merged.homePageMode],
     ['groupOrder', JSON.stringify(merged.groupOrder)],
     ['pinnedGroups', JSON.stringify(merged.pinnedGroups)],
     ['webdav', JSON.stringify(merged.webdav)],

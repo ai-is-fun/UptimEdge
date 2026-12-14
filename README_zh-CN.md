@@ -30,7 +30,7 @@ UptimEdge 专为 **「Fork 后零文件修改、直连 Cloudflare Git 自动部�
   - 独立管理通知渠道并按监控项自由绑定，内置 **Telegram、Discord、飞书、钉钉、企业微信、Slack、Bark** 与 **自定义 Webhook** 表单，支持一键 **测试发送**。
   - 支持 `${SECRET_NAME}` 占位符，运行时从 Cloudflare Secrets 动态读取密钥，导出 JSON 备份默认脱敏不泄露隐私。
 - **多状态页与徽章**
-  - 支持创建多个独立公开状态页（`/s/:slug` 与 `/status/:slug`）、独立事件记录页 `/s/:slug/incidents`，可配置 `/` 首页模式（仓库概览页或默认状态页），支持自定义分组、导航链接、安全过滤后的自定义页脚、计划维护公告与可选访问密码。
+  - 支持创建多个独立公开状态页（默认状态页为 `/s`，自定义页面为 `/s/:slug` 与 `/status/:slug`）、独立事件记录页 `/s/:slug/incidents`（`/` 固定展示仓库概览页），支持自定义分组、导航链接、安全过滤后的自定义页脚、计划维护公告与可选访问密码。
   - 支持单项监控 iframe 嵌入（`/#<monitor-id>` 或 `/s/:slug#<monitor-id>`）。
   - 支持 Shields.io 状态/可用率/延迟徽章：`/api/badge?id=<monitor-id>&type=status|uptime24h|uptime30d|uptime90d|ping`。
 

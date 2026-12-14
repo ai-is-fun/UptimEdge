@@ -46,7 +46,6 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     timezone: 'UTC',
     heartbeatRetentionDays: 14,
     defaultStatusPageSlug: 'default',
-    homePageMode: 'landing',
     groupOrder: [],
     pinnedGroups: [],
     webdav: createDefaultWebDavConfig(),
@@ -105,11 +104,6 @@ export const useDashboardStore = defineStore('dashboard', () => {
     return out
   })
 
-  const publicStatusPageUrl = computed(() => {
-    if (settings.value.homePageMode === 'status') return '/'
-    return '/s'
-  })
-
   async function loadDashboard(
     options: { silent?: boolean; initialMonitorId?: string | null } = {}
   ): Promise<boolean> {
@@ -162,7 +156,6 @@ export const useDashboardStore = defineStore('dashboard', () => {
       settings.value.timezone = data.settings.timezone
       settings.value.heartbeatRetentionDays = data.settings.heartbeatRetentionDays
       settings.value.defaultStatusPageSlug = data.settings.defaultStatusPageSlug
-      settings.value.homePageMode = data.settings.homePageMode
     }
     return settings.value
   }
@@ -251,7 +244,6 @@ export const useDashboardStore = defineStore('dashboard', () => {
     existingGroups,
     getAllOrderedGroupKeys,
     monitorNameMap,
-    publicStatusPageUrl,
     loadDashboard,
     saveSettings,
     persistGroupOrder,

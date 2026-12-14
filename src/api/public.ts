@@ -1,8 +1,4 @@
-import type {
-  PublicIncidentsResponse,
-  PublicSiteInfoResponse,
-  PublicStatusPageResponse,
-} from '@shared/types'
+import type { PublicIncidentsResponse, PublicStatusPageResponse } from '@shared/types'
 import { ApiError, apiConditionalGet, apiRequest } from './client'
 
 export interface StatusAuthErrorBody {
@@ -17,10 +13,6 @@ export function isStatusAuthError(err: unknown): err is ApiError & { body: Statu
   if (!(err instanceof ApiError) || err.status !== 401) return false
   const body = err.body as StatusAuthErrorBody | null
   return Boolean(body && body.authRequired)
-}
-
-export function fetchSiteInfo(signal?: AbortSignal): Promise<PublicSiteInfoResponse> {
-  return apiRequest<PublicSiteInfoResponse>('/api/site', { signal })
 }
 
 export function fetchStatusPage(

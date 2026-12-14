@@ -304,7 +304,6 @@ describe('worker/db baseline & migrations', () => {
     await saveGlobalSettings(db, {
       timezone: 'Asia/Shanghai',
       heartbeatRetentionDays: 30,
-      homePageMode: 'status',
       groupOrder: ['Core'],
       pinnedGroups: ['Core'],
       webdav: {

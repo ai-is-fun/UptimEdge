@@ -199,27 +199,13 @@ export type WebDavBackupFile = {
   lastModified: string
 }
 
-export type HomePageMode = 'landing' | 'status'
-
 export type GlobalSettings = {
   timezone: string
   heartbeatRetentionDays: number
   defaultStatusPageSlug: string
-  homePageMode: HomePageMode
   groupOrder: string[]
   pinnedGroups: string[]
   webdav: WebDavBackupConfig
-}
-
-export type PublicSiteInfoResponse = {
-  homePageMode: HomePageMode
-  defaultStatusPageSlug: string | null
-  publicStatusPages: Array<{
-    slug: string
-    title: string
-    description: string
-    isDefault: boolean
-  }>
 }
 
 export type PublicStatusPageResponse = {

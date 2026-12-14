@@ -6,7 +6,6 @@ import {
   type MonitorRecord,
   type PublicIncidentsResponse,
   type PublicMonitorInfo,
-  type PublicSiteInfoResponse,
   type PublicStatusPageResponse,
   type StatusPageRecord,
 } from '@shared/types'
@@ -27,7 +26,6 @@ import {
   getStatusPageBySlug,
   listMaintenances,
   listMonitors,
-  listStatusPages,
 } from '../db/repositories'
 import { computeEtag, decodeRouteParam, parseJsonBody, type AppHonoEnv } from './helpers'
 
@@ -181,37 +179,6 @@ async function handleIncidentsPage(c: Context<AppHonoEnv>, slugParam: string | n
 
   return c.json(payload, 200, { 'Cache-Control': 'no-cache' })
 }
-
-publicRoutes.get('/site', async (c) => {
-  const db = c.get('db')
-  const [settings, allPages, defaultPage] = await Promise.all([
-    getGlobalSettings(db),
-    listStatusPages(db),
-    getDefaultStatusPage(db),
-  ])
-
-  const publicStatusPages = allPages
-    .filter((sp) => sp.published && !getEffectivePagePassword(sp.password, c.env))
-    .map((sp) => ({
-      slug: sp.slug,
-      title: sp.title,
-      description: sp.description,
-      isDefault: sp.isDefault,
-    }))
-
-  const defaultStatusPageSlug =
-    defaultPage && defaultPage.published && !getEffectivePagePassword(defaultPage.password, c.env)
-      ? defaultPage.slug
-      : (publicStatusPages[0]?.slug ?? null)
-
-  const payload: PublicSiteInfoResponse = {
-    homePageMode: settings.homePageMode,
-    defaultStatusPageSlug,
-    publicStatusPages,
-  }
-
-  return c.json(payload, 200, { 'Cache-Control': 'no-cache' })
-})
 
 publicRoutes.get('/status', (c) => handleStatusPage(c, null))
 

@@ -25,7 +25,6 @@ export function createApp(): Hono<AppHonoEnv> {
 
   // Public endpoints (DB initialized per request)
   app.use('/push/*', requireDb)
-  app.use('/site', requireDb)
   app.use('/status', requireDb)
   app.use('/status/*', requireDb)
   app.use('/incidents', requireDb)

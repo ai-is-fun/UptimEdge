@@ -30,7 +30,7 @@ UptimEdge is built from the ground up for **zero-file-edit fork & deploy** on Cl
   - Reusable channels with built-in templates for **Telegram, Discord, Feishu (飞书), DingTalk (钉钉), WeCom (企业微信), Slack, Bark**, and **Custom Webhook**, plus one-click **Send Test**.
   - Supports `${SECRET_NAME}` interpolation from Cloudflare Workers Secrets so exported JSON backups never expose secrets.
 - **Multi Status Pages & Badges**
-  - Host multiple independent status pages (`/s/:slug` and `/status/:slug`), `/s/:slug/incidents`, configurable `/` homepage mode (Repository Overview landing or Default Status Page), custom groups, links, sanitized footers, scheduled maintenance notices, and optional per-page passwords.
+  - Host multiple independent status pages (`/s` for the default page, plus `/s/:slug` and `/status/:slug`), `/s/:slug/incidents`, while `/` serves the Repository Overview landing page, with custom groups, links, sanitized footers, scheduled maintenance notices, and optional per-page passwords.
   - Single-monitor iframe embed (`/#<monitor-id>` or `/s/:slug#<monitor-id>`).
   - Shields.io JSON badges at `/api/badge?id=<monitor-id>&type=status|uptime24h|uptime30d|uptime90d|ping`.
 

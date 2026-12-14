@@ -256,6 +256,9 @@ describe('worker/app Hono API routes', () => {
 
     const vipUnlocked = await req('/api/status/vip', { headers: { Cookie: vipCookie } })
     expect(vipUnlocked.status).toBe(200)
+
+    const removedSite = await req('/api/site')
+    expect(removedSite.status).toBe(404)
   })
 
   it('enforces strict per-page badge authorization', async () => {

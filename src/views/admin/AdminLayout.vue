@@ -237,7 +237,7 @@ onMounted(() => {
             </NButton>
 
             <RouterLink
-              :to="dashboardStore.publicStatusPageUrl"
+              to="/s"
               class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 sm:p-2 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
               :title="t('admin.header.publicStatusPage')"
               :aria-label="t('admin.header.publicStatusPage')"

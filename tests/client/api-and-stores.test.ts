@@ -85,7 +85,7 @@ describe('API client & Pinia stores', () => {
     })
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
 
-    await expect(apiRequest('/api/site')).resolves.toEqual({ ok: true })
+    await expect(apiRequest('/api/status')).resolves.toEqual({ ok: true })
   })
 
   it('manages authStore checkStatus, login error codes, and logout store teardown', async () => {
@@ -98,7 +98,6 @@ describe('API client & Pinia stores', () => {
         timezone: 'UTC',
         heartbeatRetentionDays: 14,
         defaultStatusPageSlug: 'default',
-        homePageMode: 'landing' as const,
         groupOrder: [],
         pinnedGroups: [],
       },

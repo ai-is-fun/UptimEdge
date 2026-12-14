@@ -94,7 +94,6 @@ export const updateSettingsSchema = z.object({
   timezone: z.string().trim().min(1).optional(),
   heartbeatRetentionDays: z.coerce.number().finite().min(1).max(90).optional(),
   defaultStatusPageSlug: z.string().trim().min(1).optional(),
-  homePageMode: z.enum(['landing', 'status']).optional(),
   groupOrder: z.array(z.string()).optional(),
   pinnedGroups: z.array(z.string()).optional(),
   webdav: webDavConfigPatchSchema.optional(),

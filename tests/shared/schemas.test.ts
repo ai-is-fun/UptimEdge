@@ -127,5 +127,14 @@ describe('shared/schemas', () => {
         monitors: [{ name: 'API', type: 'http', intervalSec: 60 }],
       }).success
     ).toBe(true)
+
+    const legacyBackupRes = fullBackupImportSchema.safeParse({
+      schemaVersion: 1,
+      settings: { timezone: 'UTC', homePageMode: 'status' },
+    })
+    expect(legacyBackupRes.success).toBe(true)
+    if (legacyBackupRes.success) {
+      expect(legacyBackupRes.data.settings).toEqual({ timezone: 'UTC' })
+    }
   })
 })
