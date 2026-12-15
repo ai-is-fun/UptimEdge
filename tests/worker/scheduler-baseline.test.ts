@@ -38,6 +38,7 @@ function makeMonitorStub(overrides: Partial<MonitorRecord> = {}): MonitorRecord 
     pushToken: null,
     config: {},
     notificationChannelIds: [],
+    notificationDisabled: false,
     createdAt: 1000,
     updatedAt: 1000,
     ...overrides,
@@ -339,5 +340,127 @@ describe('worker/services/scheduler', () => {
     vi.advanceTimersByTime(57 * 60 * 1000)
     await runDueChecks({ DB: db })
     expect(fetchMock).toHaveBeenCalledTimes(callsAfterFirst + 1)
+  })
+
+  it('dispatches via global default channels, respects monitor overrides and notificationDisabled, and returns notified=false when unconfigured', async () => {
+    const db = createTestD1()
+    await applySchemaSql(db)
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    // 1. Monitor created BEFORE any global default exists
+    const inheritingMon = await upsertMonitor(db, {
+      id: 'inherit-mon',
+      name: 'Inherit Mon',
+      type: 'http',
+      target: 'https://inherit.example.com',
+      intervalSec: 300,
+      maxRetries: 0,
+    })
+
+    // No channels configured yet -> notified must be false and fetch not called
+    const noChRes = await applyMonitorOutcome({
+      db,
+      env: {},
+      monitor: inheritingMon,
+      up: false,
+      ping: 0,
+      msg: 'HTTP 500',
+      location: 'SJC',
+      inMaintenance: false,
+      nowSec: 1000,
+      timezone: 'UTC',
+    })
+    expect(noChRes).toEqual({ finalStatus: STATUS.DOWN, notified: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Now configure a global default channel and an override channel
+    const globalCh = await upsertNotificationChannel(db, {
+      id: 'ch-global',
+      name: 'Global Slack',
+      type: 'slack',
+      active: true,
+      isDefault: false,
+      config: { webhookUrl: 'https://hooks.slack.com/services/global' },
+    })
+    const overrideCh = await upsertNotificationChannel(db, {
+      id: 'ch-override',
+      name: 'Override Slack',
+      type: 'slack',
+      active: true,
+      isDefault: false,
+      config: { webhookUrl: 'https://hooks.slack.com/services/override' },
+    })
+    await saveGlobalSettings(db, { defaultNotificationChannelIds: [globalCh.id] })
+
+    // Recovery of existing monitor created before global default now dispatches to globalCh
+    const latestInheriting = (await getMonitorById(db, inheritingMon.id))!
+    const recoverRes = await applyMonitorOutcome({
+      db,
+      env: {},
+      monitor: latestInheriting,
+      up: true,
+      ping: 25,
+      msg: 'HTTP 200 OK',
+      location: 'SJC',
+      inMaintenance: false,
+      nowSec: 1060,
+      timezone: 'UTC',
+    })
+    expect(recoverRes).toEqual({ finalStatus: STATUS.UP, notified: true })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://hooks.slack.com/services/global')
+
+    // 2. Monitor with custom override sends ONLY to override channel
+    const overrideMon = await upsertMonitor(db, {
+      id: 'override-mon',
+      name: 'Override Mon',
+      type: 'http',
+      target: 'https://override.example.com',
+      intervalSec: 300,
+      maxRetries: 0,
+      notificationChannelIds: [overrideCh.id],
+    })
+    const overrideRes = await applyMonitorOutcome({
+      db,
+      env: {},
+      monitor: overrideMon,
+      up: false,
+      ping: 0,
+      msg: 'Timeout',
+      location: 'NRT',
+      inMaintenance: false,
+      nowSec: 1120,
+      timezone: 'UTC',
+    })
+    expect(overrideRes).toEqual({ finalStatus: STATUS.DOWN, notified: true })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[1][0])).toBe('https://hooks.slack.com/services/override')
+
+    // 3. Monitor with notificationDisabled = true suppresses global default alerts
+    const silentMon = await upsertMonitor(db, {
+      id: 'silent-mon',
+      name: 'Silent Mon',
+      type: 'http',
+      target: 'https://silent.example.com',
+      intervalSec: 300,
+      maxRetries: 0,
+      notificationDisabled: true,
+    })
+    const silentRes = await applyMonitorOutcome({
+      db,
+      env: {},
+      monitor: silentMon,
+      up: false,
+      ping: 0,
+      msg: 'HTTP 502',
+      location: 'LAX',
+      inMaintenance: false,
+      nowSec: 1180,
+      timezone: 'UTC',
+    })
+    expect(silentRes).toEqual({ finalStatus: STATUS.DOWN, notified: false })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

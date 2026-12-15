@@ -29,6 +29,7 @@ function makeMonitor(overrides: Partial<AdminMonitorOverviewItem>): AdminMonitor
     pushToken: null,
     config: {},
     notificationChannelIds: [],
+    notificationDisabled: false,
     currentStatus: STATUS.UP,
     lastCheckedAt: 1700000000,
     lastStatusChangeAt: 1700000000,
@@ -98,6 +99,7 @@ describe('API client & Pinia stores', () => {
         timezone: 'UTC',
         heartbeatRetentionDays: 14,
         defaultStatusPageSlug: 'default',
+        defaultNotificationChannelIds: [],
         groupOrder: [],
         pinnedGroups: [],
       },
@@ -185,5 +187,56 @@ describe('API client & Pinia stores', () => {
     // Rolled back cleanly to original order & unpinned state
     expect(dashboardStore.monitors.map((m) => m.id)).toEqual(['m1', 'm2'])
     expect(dashboardStore.monitors[1].pinned).toBe(false)
+  })
+
+  it('syncs defaultNotificationChannelIds and notificationChannels[].isDefault on saveSettings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === '/api/admin/settings') {
+          return jsonResponse({
+            ok: true,
+            settings: {
+              timezone: 'UTC',
+              heartbeatRetentionDays: 14,
+              defaultStatusPageSlug: 'default',
+              defaultNotificationChannelIds: ['ch-2'],
+              groupOrder: [],
+              pinnedGroups: [],
+            },
+          })
+        }
+        return jsonResponse({})
+      })
+    )
+
+    const dashboardStore = useDashboardStore()
+    dashboardStore.notificationChannels = [
+      {
+        id: 'ch-1',
+        name: 'Channel 1',
+        type: 'slack',
+        active: true,
+        isDefault: true,
+        config: {},
+        createdAt: 1000,
+      },
+      {
+        id: 'ch-2',
+        name: 'Channel 2',
+        type: 'telegram',
+        active: true,
+        isDefault: false,
+        config: {},
+        createdAt: 1001,
+      },
+    ]
+
+    await dashboardStore.saveSettings({ defaultNotificationChannelIds: ['ch-2'] })
+    expect(dashboardStore.settings.defaultNotificationChannelIds).toEqual(['ch-2'])
+    expect(dashboardStore.notificationChannels.map((c) => [c.id, c.isDefault])).toEqual([
+      ['ch-1', false],
+      ['ch-2', true],
+    ])
   })
 })

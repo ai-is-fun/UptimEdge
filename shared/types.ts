@@ -58,6 +58,7 @@ export type MonitorRecord = {
   pushToken: string | null
   config: MonitorConfigExtra
   notificationChannelIds: string[]
+  notificationDisabled: boolean
   createdAt: number
   updatedAt: number
 }
@@ -203,6 +204,7 @@ export type GlobalSettings = {
   timezone: string
   heartbeatRetentionDays: number
   defaultStatusPageSlug: string
+  defaultNotificationChannelIds: string[]
   groupOrder: string[]
   pinnedGroups: string[]
   webdav: WebDavBackupConfig

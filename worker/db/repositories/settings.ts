@@ -2,7 +2,7 @@ import type { GlobalSettings, WebDavBackupConfig } from '@shared/types'
 import { normalizeWebDavConfig } from '@shared/schemas/settings'
 import { createDb } from '../client'
 import { settings as settingsTable } from '../schema'
-import { normalizeStringList, safeJsonParse } from './utils'
+import { chunkArray, normalizeStringList, safeJsonParse } from './utils'
 
 export async function getGlobalSettings(d1: D1Database): Promise<GlobalSettings> {
   const db = createDb(d1)
@@ -14,6 +14,9 @@ export async function getGlobalSettings(d1: D1Database): Promise<GlobalSettings>
     timezone: map.get('timezone') || 'UTC',
     heartbeatRetentionDays: Number.isFinite(retention) && retention >= 1 ? retention : 14,
     defaultStatusPageSlug: map.get('defaultStatusPageSlug') || 'default',
+    defaultNotificationChannelIds: normalizeStringList(
+      safeJsonParse<unknown>(map.get('defaultNotificationChannelIds'), [])
+    ).filter(Boolean),
     groupOrder: normalizeStringList(safeJsonParse<unknown>(map.get('groupOrder'), [])),
     pinnedGroups: normalizeStringList(safeJsonParse<unknown>(map.get('pinnedGroups'), [])),
     webdav: normalizeWebDavConfig(safeJsonParse<unknown>(map.get('webdav'), {})),
@@ -62,6 +65,10 @@ export async function saveGlobalSettings(
         ? Math.max(1, Math.min(90, Math.round(Number(patch.heartbeatRetentionDays) || 14)))
         : current.heartbeatRetentionDays,
     defaultStatusPageSlug: patch.defaultStatusPageSlug?.trim() || current.defaultStatusPageSlug,
+    defaultNotificationChannelIds:
+      patch.defaultNotificationChannelIds !== undefined
+        ? normalizeStringList(patch.defaultNotificationChannelIds).filter(Boolean)
+        : current.defaultNotificationChannelIds,
     groupOrder:
       patch.groupOrder !== undefined ? normalizeStringList(patch.groupOrder) : current.groupOrder,
     pinnedGroups:
@@ -75,20 +82,33 @@ export async function saveGlobalSettings(
     ['timezone', merged.timezone],
     ['heartbeatRetentionDays', String(merged.heartbeatRetentionDays)],
     ['defaultStatusPageSlug', merged.defaultStatusPageSlug],
+    ['defaultNotificationChannelIds', JSON.stringify(merged.defaultNotificationChannelIds)],
     ['groupOrder', JSON.stringify(merged.groupOrder)],
     ['pinnedGroups', JSON.stringify(merged.pinnedGroups)],
     ['webdav', JSON.stringify(merged.webdav)],
   ]
 
-  await d1.batch(
-    pairs.map(([k, v]) =>
-      d1
-        .prepare(
-          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-        )
-        .bind(k, v)
-    )
+  const statements: D1PreparedStatement[] = pairs.map(([k, v]) =>
+    d1
+      .prepare(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+      )
+      .bind(k, v)
   )
+
+  if (patch.defaultNotificationChannelIds !== undefined) {
+    statements.push(d1.prepare('UPDATE notification_channels SET is_default = 0'))
+    for (const chunk of chunkArray(merged.defaultNotificationChannelIds, 50)) {
+      const placeholders = chunk.map(() => '?').join(', ')
+      statements.push(
+        d1
+          .prepare(`UPDATE notification_channels SET is_default = 1 WHERE id IN (${placeholders})`)
+          .bind(...chunk)
+      )
+    }
+  }
+
+  await d1.batch(statements)
 
   return merged
 }

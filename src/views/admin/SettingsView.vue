@@ -20,6 +20,15 @@ const importFileInput = ref<HTMLInputElement | null>(null)
 
 const timezoneOptions = computed(() => buildTimezoneOptions(dashboardStore.settings.timezone))
 
+const defaultNotificationChannelOptions = computed(() =>
+  dashboardStore.notificationChannels.map((ch) => ({
+    label: ch.active
+      ? `${ch.name} (${ch.type})`
+      : `${ch.name} (${ch.type}) · ${t('common.disabled')}`,
+    value: ch.id,
+  }))
+)
+
 async function saveGlobalSettings() {
   savingSettings.value = true
   try {
@@ -27,6 +36,7 @@ async function saveGlobalSettings() {
       timezone: dashboardStore.settings.timezone,
       heartbeatRetentionDays: dashboardStore.settings.heartbeatRetentionDays,
       defaultStatusPageSlug: dashboardStore.settings.defaultStatusPageSlug,
+      defaultNotificationChannelIds: dashboardStore.settings.defaultNotificationChannelIds,
     })
     toast.success(t('admin.toast.settingsSaved'))
   } catch (e: unknown) {
@@ -122,6 +132,24 @@ async function handleClearAllHeartbeats() {
             :precision="0"
             class="w-full"
           />
+        </div>
+        <div class="min-w-0 sm:col-span-2">
+          <label class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            {{ t('admin.settings.defaultNotificationChannelsLabel') }}
+          </label>
+          <NSelect
+            v-model:value="dashboardStore.settings.defaultNotificationChannelIds"
+            multiple
+            clearable
+            filterable
+            :options="defaultNotificationChannelOptions"
+            :placeholder="t('admin.settings.defaultNotificationChannelsPlaceholder')"
+            data-testid="default-notification-channels-select"
+            class="w-full"
+          />
+          <p class="mt-1.5 text-[11px] text-slate-400">
+            {{ t('admin.settings.defaultNotificationChannelsHint') }}
+          </p>
         </div>
       </div>
       <div class="mt-4 flex justify-end">

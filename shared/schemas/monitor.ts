@@ -91,6 +91,7 @@ export const upsertMonitorSchema = z.object({
   pushToken: z.string().nullable().optional(),
   config: monitorConfigExtraSchema.optional(),
   notificationChannelIds: z.array(z.string()).optional(),
+  notificationDisabled: z.boolean().optional(),
 })
 
 export const testMonitorSchema = z

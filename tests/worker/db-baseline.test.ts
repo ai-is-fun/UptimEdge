@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STATUS } from '@shared/types'
+import { STATUS, type FullBackupPayload } from '@shared/types'
 import { ensureSchema, ensureSchemaForDb } from '../../worker/db/migrations'
 import {
   deleteMonitor,
@@ -68,9 +68,24 @@ describe('worker/db baseline & migrations', () => {
     const defaultPage = await getDefaultStatusPage(runtimeDb)
     expect(defaultPage?.slug).toBe('default')
 
-    // Verify legacy monitors table without pinned, last_push_at, retry_interval_sec upgrades cleanly
+    // Verify legacy monitors table without pinned, last_push_at, retry_interval_sec, notification_disabled upgrades cleanly
     const legacyDb = createTestD1()
     await legacyDb.exec(`
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE TABLE notification_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO notification_channels (id, name, type, active, is_default, config_json, created_at)
+      VALUES ('legacy-default-ch', 'Legacy TG', 'telegram', 1, 1, '{}', 1700000000);
       CREATE TABLE monitors (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -100,14 +115,31 @@ describe('worker/db baseline & migrations', () => {
     expect(colNames).toContain('pinned')
     expect(colNames).toContain('last_push_at')
     expect(colNames).toContain('retry_interval_sec')
+    expect(colNames).toContain('notification_disabled')
 
     const migratedPush = await getMonitorById(legacyDb, 'legacy-push')
     expect(migratedPush?.lastPushAt).toBe(1700000000)
+    expect(migratedPush?.notificationDisabled).toBe(false)
+    expect((await getGlobalSettings(legacyDb)).defaultNotificationChannelIds).toEqual([
+      'legacy-default-ch',
+    ])
   })
 
-  it('handles monitor CRUD, default channel binding, pinning, and cascading cleanup on delete', async () => {
+  it('handles monitor CRUD, dynamic global defaults, overrides, notificationDisabled, pinning, and cascading cleanup', async () => {
     const db = createTestD1()
     await applySchemaSql(db)
+
+    // Monitor created BEFORE any global default channel exists
+    const m1 = await upsertMonitor(db, {
+      name: 'API Gateway',
+      type: 'http',
+      groupName: 'Core',
+      target: 'https://api.example.com/health',
+      intervalSec: 60,
+    })
+    expect(m1.notificationChannelIds).toEqual([])
+    expect(m1.notificationDisabled).toBe(false)
+    expect(await getChannelsForMonitor(db, m1.id)).toEqual([])
 
     const defaultCh = await upsertNotificationChannel(db, {
       name: 'Default TG',
@@ -124,13 +156,10 @@ describe('worker/db baseline & migrations', () => {
       config: { webhookUrl: 'https://hooks.slack.com/test' },
     })
 
-    const m1 = await upsertMonitor(db, {
-      name: 'API Gateway',
-      type: 'http',
-      groupName: 'Core',
-      target: 'https://api.example.com/health',
-      intervalSec: 60,
-    })
+    // Global default channel now applies dynamically to existing monitor m1
+    expect((await getGlobalSettings(db)).defaultNotificationChannelIds).toEqual([defaultCh.id])
+    expect((await getChannelsForMonitor(db, m1.id)).map((c) => c.id)).toEqual([defaultCh.id])
+
     const m2 = await upsertMonitor(db, {
       name: 'Cron Push',
       type: 'push',
@@ -138,9 +167,25 @@ describe('worker/db baseline & migrations', () => {
       intervalSec: 300,
       notificationChannelIds: [defaultCh.id, inactiveCh.id],
     })
+    const m3OverrideInactive = await upsertMonitor(db, {
+      name: 'Override Inactive',
+      type: 'http',
+      target: 'https://inactive-override.example.com',
+      intervalSec: 300,
+      notificationChannelIds: [inactiveCh.id],
+    })
+    const m4Disabled = await upsertMonitor(db, {
+      name: 'Silent Monitor',
+      type: 'http',
+      target: 'https://silent.example.com',
+      intervalSec: 300,
+      notificationDisabled: true,
+      notificationChannelIds: [defaultCh.id],
+    })
 
-    expect(m1.notificationChannelIds).toEqual([defaultCh.id])
     expect(m2.pushToken).toMatch(/^[0-9a-f]{24}$/)
+    expect(m4Disabled.notificationDisabled).toBe(true)
+    expect(m4Disabled.notificationChannelIds).toEqual([])
 
     await upsertStatusPage(db, {
       slug: 'default',
@@ -159,9 +204,20 @@ describe('worker/db baseline & migrations', () => {
     const m2ActiveChannels = await getChannelsForMonitor(db, m2.id)
     expect(m2ActiveChannels.map((c) => c.id)).toEqual([defaultCh.id])
 
+    // Monitor with an inactive override must NOT fall back to global defaults
+    expect(await getChannelsForMonitor(db, m3OverrideInactive.id)).toEqual([])
+
+    // Monitor with notificationDisabled = true suppresses global defaults
+    expect(await getChannelsForMonitor(db, m4Disabled.id)).toEqual([])
+
+    // Global settings update syncs channel isDefault flags
+    await saveGlobalSettings(db, { defaultNotificationChannelIds: [inactiveCh.id] })
+    expect((await getGlobalSettings(db)).defaultNotificationChannelIds).toEqual([inactiveCh.id])
+    await saveGlobalSettings(db, { defaultNotificationChannelIds: [defaultCh.id] })
+
     await toggleMonitorPinned(db, m2.id, true)
     const listed = await listMonitors(db)
-    expect(listed.map((m) => m.id)).toEqual([m2.id, m1.id])
+    expect(listed[0].id).toBe(m2.id)
 
     await toggleMonitorActive(db, m1.id, false)
     expect((await getMonitorById(db, m1.id))?.active).toBe(false)
@@ -175,6 +231,7 @@ describe('worker/db baseline & migrations', () => {
 
     await deleteNotificationChannel(db, defaultCh.id)
     expect(await getChannelsForMonitor(db, m2.id)).toEqual([])
+    expect((await getGlobalSettings(db)).defaultNotificationChannelIds).toEqual([])
   })
 
   it('records heartbeats, avoids cross-monitor leakage, and computes overview, detail, and badge stats', async () => {
@@ -304,6 +361,7 @@ describe('worker/db baseline & migrations', () => {
     await saveGlobalSettings(db, {
       timezone: 'Asia/Shanghai',
       heartbeatRetentionDays: 30,
+      defaultNotificationChannelIds: ['ch-secret-ref'],
       groupOrder: ['Core'],
       pinnedGroups: ['Core'],
       webdav: {
@@ -323,6 +381,7 @@ describe('worker/db baseline & migrations', () => {
       id: 'ch-secret-ref',
       name: 'Secret Ref TG',
       type: 'telegram',
+      isDefault: true,
       config: { botToken: '${TG_BOT_TOKEN}', chatId: '100' },
     })
 
@@ -347,6 +406,7 @@ describe('worker/db baseline & migrations', () => {
       type: 'push',
       groupName: 'Core',
       intervalSec: 300,
+      notificationDisabled: true,
     })
 
     await upsertStatusPage(db, {
@@ -393,6 +453,7 @@ describe('worker/db baseline & migrations', () => {
     // Default export redacts plaintext passwords, push tokens, and inline headers while keeping ${SECRET} references
     const redactedBackup = await exportFullBackup(db)
     expect(redactedBackup.redacted).toBe(true)
+    expect(redactedBackup.settings.defaultNotificationChannelIds).toEqual(['ch-secret-ref'])
     expect(redactedBackup.settings.webdav.password).toBe('')
     expect(redactedBackup.statusPages[0].password).toBe('')
     expect(
@@ -402,6 +463,9 @@ describe('worker/db baseline & migrations', () => {
       redactedBackup.notificationChannels.find((c) => c.id === 'ch-secret-ref')?.config.botToken
     ).toBe('${TG_BOT_TOKEN}')
     expect(redactedBackup.monitors.find((m) => m.id === 'push-job')?.pushToken).toBe('')
+    expect(redactedBackup.monitors.find((m) => m.id === 'push-job')?.notificationDisabled).toBe(
+      true
+    )
     expect(
       redactedBackup.monitors.find((m) => m.id === 'core-api')?.config.headers?.Authorization
     ).toBe('')
@@ -414,6 +478,7 @@ describe('worker/db baseline & migrations', () => {
     expect((await getGlobalSettings(db)).webdav.password).toBe('plain-webdav-password')
     expect((await getDefaultStatusPage(db))?.password).toBe('page-secret-password')
     expect((await getMonitorById(db, 'push-job'))?.pushToken).toBe(pushMon.pushToken)
+    expect((await getMonitorById(db, 'push-job'))?.notificationDisabled).toBe(true)
     expect((await getMonitorById(db, 'core-api'))?.config.headers?.Authorization).toBe(
       'Bearer raw-api-token'
     )
@@ -432,9 +497,65 @@ describe('worker/db baseline & migrations', () => {
     await importFullBackup(restoredDb, fullBackup)
 
     expect((await getGlobalSettings(restoredDb)).timezone).toBe('Asia/Shanghai')
+    expect((await getGlobalSettings(restoredDb)).defaultNotificationChannelIds).toEqual([
+      'ch-secret-ref',
+    ])
     expect((await getGlobalSettings(restoredDb)).webdav.password).toBe('plain-webdav-password')
+    expect((await getMonitorById(restoredDb, 'push-job'))?.notificationDisabled).toBe(true)
     expect((await listMonitors(restoredDb)).map((m) => m.id)).toEqual(['core-api', 'push-job'])
     expect((await listStatusPages(restoredDb)).map((p) => p.slug)).toEqual(['default'])
     expect((await listMaintenances(restoredDb)).map((m) => m.id)).toEqual(['mnt-active'])
+
+    // Legacy backup without settings.defaultNotificationChannelIds derives global defaults from channel.isDefault
+    const legacyBackupDb = createTestD1()
+    await applySchemaSql(legacyBackupDb)
+    await importFullBackup(legacyBackupDb, {
+      schemaVersion: 1,
+      settings: { timezone: 'UTC' } as unknown as FullBackupPayload['settings'],
+      notificationChannels: [
+        {
+          id: 'legacy-ch',
+          name: 'Legacy Slack',
+          type: 'slack',
+          active: true,
+          isDefault: true,
+          config: { webhookUrl: 'https://hooks.slack.com/legacy' },
+          createdAt: 1000,
+        },
+      ],
+      monitors: [
+        {
+          id: 'legacy-mon',
+          name: 'Legacy Mon',
+          type: 'http',
+          active: true,
+          groupName: '',
+          sortOrder: 0,
+          pinned: false,
+          intervalSec: 60,
+          retryIntervalSec: null,
+          timeoutMs: 10000,
+          maxRetries: 1,
+          retryCount: 0,
+          currentStatus: STATUS.PENDING,
+          lastCheckedAt: 0,
+          lastStatusChangeAt: 0,
+          lastPushAt: 0,
+          target: 'https://legacy.example.com',
+          pushToken: null,
+          config: {},
+          notificationChannelIds: [],
+          notificationDisabled: false,
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+    })
+    expect((await getGlobalSettings(legacyBackupDb)).defaultNotificationChannelIds).toEqual([
+      'legacy-ch',
+    ])
+    expect((await getChannelsForMonitor(legacyBackupDb, 'legacy-mon')).map((c) => c.id)).toEqual([
+      'legacy-ch',
+    ])
   })
 })

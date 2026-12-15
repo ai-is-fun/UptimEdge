@@ -30,6 +30,7 @@ export const monitors = sqliteTable('monitors', {
   target: text('target').notNull().default(''),
   pushToken: text('push_token').unique(),
   configJson: text('config_json').notNull().default('{}'),
+  notificationDisabled: integer('notification_disabled').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

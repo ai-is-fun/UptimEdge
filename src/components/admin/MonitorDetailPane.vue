@@ -29,7 +29,7 @@ import {
   type DropdownOption,
 } from 'naive-ui'
 import { getUptimeColor } from '@shared/color'
-import type { AdminMonitorDetailResponse, MonitorRecord } from '@shared/types'
+import type { AdminMonitorDetailResponse, MonitorRecord, NotificationChannel } from '@shared/types'
 import { formatDateTime, formatDuration } from '@/utils/time'
 import { codeToCountry } from '@/utils/pop'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -43,9 +43,13 @@ const props = withDefaults(
     loading: boolean
     checkingSingle: boolean
     selectedMonitorId: string | null
+    channels?: NotificationChannel[]
+    defaultNotificationChannelIds?: string[]
     inDrawer?: boolean
   }>(),
   {
+    channels: () => [],
+    defaultNotificationChannelIds: () => [],
     inDrawer: false,
   }
 )
@@ -66,6 +70,26 @@ const { t, locale } = useI18n()
 
 const fmtInterval = (sec: number) => formatDuration(sec, locale.value)
 const pct = (v: number | null) => (v !== null ? `${v}%` : '—')
+
+const notificationSummary = computed(() => {
+  const mon = props.detail?.monitor
+  if (!mon) return ''
+  if (mon.notificationDisabled) {
+    return t('admin.monitors.notifyDisabled')
+  }
+  const channelMap = new Map(props.channels.map((c) => [c.id, c]))
+  if (mon.notificationChannelIds.length > 0) {
+    const names = mon.notificationChannelIds.map((id) => channelMap.get(id)?.name || id).join(', ')
+    return t('admin.monitors.notifyCustom', { channels: names })
+  }
+  if (props.defaultNotificationChannelIds.length > 0) {
+    const names = props.defaultNotificationChannelIds
+      .map((id) => channelMap.get(id)?.name || id)
+      .join(', ')
+    return t('admin.monitors.notifyGlobalDefault', { channels: names })
+  }
+  return t('admin.monitors.notifyUnconfigured')
+})
 
 const selectedPushUrl = computed(() => {
   const mon = props.detail?.monitor
@@ -204,6 +228,7 @@ function onMoreAction(key: string) {
               <span v-if="detail.monitor.groupName">{{
                 t('admin.monitors.groupLabel', { group: detail.monitor.groupName })
               }}</span>
+              <span>{{ notificationSummary }}</span>
             </div>
           </div>
 

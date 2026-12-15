@@ -19,6 +19,7 @@ const props = defineProps<{
   open: boolean
   channel: NotificationChannel | null
   secretKeys: string[]
+  defaultNewAsGlobal?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,7 +49,7 @@ const ENCODING_OPTIONS = computed(() => [
 const name = ref('')
 const type = ref<NotificationChannelType>('telegram')
 const active = ref(true)
-const isDefault = ref(true)
+const isDefault = ref(false)
 
 const botToken = ref('')
 const chatId = ref('')
@@ -91,7 +92,7 @@ watch(
       name.value = ''
       type.value = 'telegram'
       active.value = true
-      isDefault.value = true
+      isDefault.value = props.defaultNewAsGlobal ?? false
       botToken.value = ''
       chatId.value = ''
       webhookUrl.value = ''

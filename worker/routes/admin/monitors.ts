@@ -62,6 +62,7 @@ adminMonitorsRoutes.post('/test', async (c) => {
     pushToken: null,
     config: body.config ?? {},
     notificationChannelIds: [],
+    notificationDisabled: false,
     createdAt: now,
     updatedAt: now,
   }
@@ -159,6 +160,7 @@ adminMonitorsRoutes.post('/:id/clone', async (c) => {
     target: existing.target,
     config: existing.config,
     notificationChannelIds: existing.notificationChannelIds,
+    notificationDisabled: existing.notificationDisabled,
   })
   return c.json({ ok: true, monitor: cloned }, 201)
 })

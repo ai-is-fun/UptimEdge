@@ -5,6 +5,7 @@ import {
   normalizeWebDavConfig,
   testMonitorSchema,
   updateGroupOrderSchema,
+  updateSettingsSchema,
   upsertMaintenanceSchema,
   upsertMonitorSchema,
   upsertNotificationChannelSchema,
@@ -22,11 +23,14 @@ describe('shared/schemas', () => {
       target: 'https://edge.example.com',
       pushToken: null,
       config: { method: 'GET', headers: { 'x-token': '${API_KEY}' } },
+      notificationDisabled: true,
+      notificationChannelIds: [],
     })
     expect(valid.success).toBe(true)
     if (valid.success) {
       expect(valid.data.intervalSec).toBe(300)
       expect(valid.data.retryIntervalSec).toBe(60)
+      expect(valid.data.notificationDisabled).toBe(true)
     }
 
     expect(
@@ -98,7 +102,16 @@ describe('shared/schemas', () => {
     ).toBe(true)
   })
 
-  it('normalizes WebDAV drafts and validates backup import payloads', () => {
+  it('normalizes WebDAV drafts and validates settings and backup import payloads', () => {
+    const settingsRes = updateSettingsSchema.safeParse({
+      timezone: 'Asia/Shanghai',
+      defaultNotificationChannelIds: ['ch_1', 'ch_2'],
+    })
+    expect(settingsRes.success).toBe(true)
+    if (settingsRes.success) {
+      expect(settingsRes.data.defaultNotificationChannelIds).toEqual(['ch_1', 'ch_2'])
+    }
+
     const normalized = normalizeWebDavConfig({
       url: ' https://dav.example.com/root ',
       username: ' ops ',
@@ -124,7 +137,7 @@ describe('shared/schemas', () => {
     expect(
       fullBackupImportSchema.safeParse({
         schemaVersion: 1,
-        monitors: [{ name: 'API', type: 'http', intervalSec: 60 }],
+        monitors: [{ name: 'API', type: 'http', intervalSec: 60, notificationDisabled: true }],
       }).success
     ).toBe(true)
 

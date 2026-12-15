@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, Plus, Trash2 } from '@lucide/vue'
+import { Bell, Check, Plus, Trash2 } from '@lucide/vue'
 import type { NotificationChannel } from '@shared/types'
-import { NButton, NCard, NEmpty, NTag } from 'naive-ui'
+import { NButton, NCard, NEmpty, NSelect, NTag } from 'naive-ui'
 import { useAdminFeedback } from '@/composables/useAdminFeedback'
 import { useDashboardStore } from '@/stores'
 
@@ -17,6 +17,40 @@ const dashboardStore = useDashboardStore()
 
 const modalOpen = ref(false)
 const editingChannel = ref<NotificationChannel | null>(null)
+
+const selectedDefaultChannelIds = ref<string[]>([])
+const savingDefaults = ref(false)
+
+watch(
+  () => dashboardStore.settings.defaultNotificationChannelIds,
+  (ids) => {
+    selectedDefaultChannelIds.value = [...(ids ?? [])]
+  },
+  { immediate: true }
+)
+
+const defaultChannelOptions = computed(() =>
+  dashboardStore.notificationChannels.map((ch) => ({
+    label: ch.active
+      ? `${ch.name} (${ch.type})`
+      : `${ch.name} (${ch.type}) · ${t('common.disabled')}`,
+    value: ch.id,
+  }))
+)
+
+async function saveGlobalDefaults() {
+  savingDefaults.value = true
+  try {
+    await dashboardStore.saveSettings({
+      defaultNotificationChannelIds: selectedDefaultChannelIds.value,
+    })
+    toast.success(t('admin.toast.settingsSaved'))
+  } catch (e: unknown) {
+    toast.error(e instanceof Error ? e.message : t('admin.toast.saveFailed'))
+  } finally {
+    savingDefaults.value = false
+  }
+}
 
 function openCreate() {
   editingChannel.value = null
@@ -67,6 +101,39 @@ async function removeChannel(ch: NotificationChannel) {
         {{ t('admin.notifications.newChannel') }}
       </NButton>
     </div>
+
+    <NCard v-if="dashboardStore.notificationChannels.length > 0" size="small" :bordered="true">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <div class="text-sm font-semibold">
+            {{ t('admin.notifications.globalDefaultTitle') }}
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            {{ t('admin.notifications.globalDefaultDesc') }}
+          </p>
+          <NSelect
+            v-model:value="selectedDefaultChannelIds"
+            multiple
+            clearable
+            filterable
+            :options="defaultChannelOptions"
+            :placeholder="t('admin.notifications.globalDefaultPlaceholder')"
+            data-testid="notifications-global-default-select"
+            class="w-full"
+          />
+        </div>
+        <NButton
+          type="primary"
+          size="small"
+          :loading="savingDefaults"
+          class="shrink-0"
+          @click="saveGlobalDefaults"
+        >
+          <template #icon><Check class="h-3.5 w-3.5" /></template>
+          {{ t('admin.notifications.saveGlobalDefault') }}
+        </NButton>
+      </div>
+    </NCard>
 
     <NCard v-if="dashboardStore.notificationChannels.length === 0" :bordered="true">
       <NEmpty :description="t('admin.notifications.empty')">
@@ -125,6 +192,7 @@ async function removeChannel(ch: NotificationChannel) {
       :open="modalOpen"
       :channel="editingChannel"
       :secret-keys="dashboardStore.secretKeys"
+      :default-new-as-global="dashboardStore.settings.defaultNotificationChannelIds.length === 0"
       @close="modalOpen = false"
       @saved="onSaved"
     />

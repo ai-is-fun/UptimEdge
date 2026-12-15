@@ -30,6 +30,7 @@ const BASELINE_STATEMENTS = [
     target TEXT NOT NULL DEFAULT '',
     push_token TEXT UNIQUE,
     config_json TEXT NOT NULL DEFAULT '{}',
+    notification_disabled INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
@@ -163,6 +164,38 @@ const MIGRATIONS: Migration[] = [
            WHERE type = 'push' AND last_push_at = 0 AND last_checked_at > 0`
         )
         .run()
+    },
+  },
+  {
+    id: '003_global_default_notifications',
+    async up(d1) {
+      const monitorCols = await getTableColumns(d1, 'monitors')
+      if (!monitorCols.has('notification_disabled')) {
+        await d1
+          .prepare(
+            'ALTER TABLE monitors ADD COLUMN notification_disabled INTEGER NOT NULL DEFAULT 0'
+          )
+          .run()
+      }
+
+      const existingSetting = await d1
+        .prepare("SELECT value FROM settings WHERE key = 'defaultNotificationChannelIds'")
+        .first<{ value: string }>()
+
+      if (!existingSetting) {
+        const defaultChannels = await d1
+          .prepare(
+            'SELECT id FROM notification_channels WHERE is_default = 1 ORDER BY created_at ASC'
+          )
+          .all<{ id: string }>()
+        const ids = defaultChannels.results.map((r) => r.id)
+        await d1
+          .prepare(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES ('defaultNotificationChannelIds', ?)"
+          )
+          .bind(JSON.stringify(ids))
+          .run()
+      }
     },
   },
 ]

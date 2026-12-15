@@ -119,6 +119,53 @@ function interpolateValue(val: unknown, vars: NotificationPayloadVars): unknown 
   return val
 }
 
+function extractPlatformError(type: NotificationChannel['type'], rawText: string): string | null {
+  if (!rawText) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawText)
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const obj = parsed as Record<string, unknown>
+
+  switch (type) {
+    case 'telegram':
+      if (obj.ok === false) {
+        return typeof obj.description === 'string' && obj.description
+          ? obj.description
+          : 'Telegram API error'
+      }
+      return null
+    case 'dingtalk':
+    case 'wecom':
+      if (typeof obj.errcode === 'number' && obj.errcode !== 0) {
+        return typeof obj.errmsg === 'string' && obj.errmsg ? obj.errmsg : `errcode ${obj.errcode}`
+      }
+      return null
+    case 'feishu':
+      if (
+        (typeof obj.code === 'number' && obj.code !== 0) ||
+        (typeof obj.StatusCode === 'number' && obj.StatusCode !== 0)
+      ) {
+        return (
+          (typeof obj.msg === 'string' && obj.msg) ||
+          (typeof obj.StatusMessage === 'string' && obj.StatusMessage) ||
+          `code ${String(obj.code ?? obj.StatusCode)}`
+        )
+      }
+      return null
+    case 'bark':
+      if (typeof obj.code === 'number' && obj.code !== 200) {
+        return typeof obj.message === 'string' && obj.message ? obj.message : `code ${obj.code}`
+      }
+      return null
+    default:
+      return null
+  }
+}
+
 export async function sendChannelNotification(
   rawChannel: NotificationChannel,
   vars: NotificationPayloadVars,
@@ -315,6 +362,28 @@ export async function sendChannelNotification(
         status: resp.status,
         error: text.slice(0, 280) || `HTTP ${resp.status}`,
       }
+    }
+
+    if (
+      channel.type === 'telegram' ||
+      channel.type === 'dingtalk' ||
+      channel.type === 'wecom' ||
+      channel.type === 'feishu' ||
+      channel.type === 'bark'
+    ) {
+      const text = await resp.text().catch(() => '')
+      const platformError = extractPlatformError(channel.type, text)
+      if (platformError) {
+        return {
+          channelId: channel.id,
+          channelName: channel.name,
+          ok: false,
+          status: resp.status,
+          error: platformError.slice(0, 280),
+        }
+      }
+    } else {
+      await resp.body?.cancel().catch(() => {})
     }
 
     return {

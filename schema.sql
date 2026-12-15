@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS monitors (
   target TEXT NOT NULL DEFAULT '',
   push_token TEXT UNIQUE,
   config_json TEXT NOT NULL DEFAULT '{}',
+  notification_disabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

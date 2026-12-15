@@ -104,6 +104,9 @@ export async function applyMonitorOutcome(params: {
 
     if (wasDown) {
       const channels = await getChannelsForMonitor(db, monitor.id)
+      if (channels.length === 0) {
+        return { finalStatus: STATUS.UP, notified: false }
+      }
       const vars = buildNotificationVars({
         monitor,
         isUp: true,
@@ -113,8 +116,15 @@ export async function applyMonitorOutcome(params: {
         timeSec: nowSec,
         timezone,
       })
-      await dispatchMonitorNotifications(channels, vars, env)
-      return { finalStatus: STATUS.UP, notified: true }
+      const sendResults = await dispatchMonitorNotifications(channels, vars, env)
+      for (const res of sendResults) {
+        if (!res.ok) {
+          console.error(
+            `[UptimEdge Notify] monitor=${monitor.id} status=UP channel=${res.channelName}(${res.channelId}) failed: ${res.error || `HTTP ${res.status ?? 'unknown'}`}`
+          )
+        }
+      }
+      return { finalStatus: STATUS.UP, notified: sendResults.some((r) => r.ok) }
     }
 
     return { finalStatus: STATUS.UP, notified: false }
@@ -162,6 +172,9 @@ export async function applyMonitorOutcome(params: {
 
   if (!wasAlreadyDown) {
     const channels = await getChannelsForMonitor(db, monitor.id)
+    if (channels.length === 0) {
+      return { finalStatus: STATUS.DOWN, notified: false }
+    }
     const vars = buildNotificationVars({
       monitor,
       isUp: false,
@@ -171,8 +184,15 @@ export async function applyMonitorOutcome(params: {
       timeSec: nowSec,
       timezone,
     })
-    await dispatchMonitorNotifications(channels, vars, env)
-    return { finalStatus: STATUS.DOWN, notified: true }
+    const sendResults = await dispatchMonitorNotifications(channels, vars, env)
+    for (const res of sendResults) {
+      if (!res.ok) {
+        console.error(
+          `[UptimEdge Notify] monitor=${monitor.id} status=DOWN channel=${res.channelName}(${res.channelId}) failed: ${res.error || `HTTP ${res.status ?? 'unknown'}`}`
+        )
+      }
+    }
+    return { finalStatus: STATUS.DOWN, notified: sendResults.some((r) => r.ok) }
   }
 
   return { finalStatus: STATUS.DOWN, notified: false }

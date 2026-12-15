@@ -17,7 +17,7 @@ import {
   monitors,
   type MonitorDbRow,
 } from '../schema'
-import { safeJsonParse } from './utils'
+import { normalizeStringList, safeJsonParse } from './utils'
 
 function mapMonitorRow(row: MonitorDbRow, channelIds: string[]): MonitorRecord {
   return {
@@ -41,6 +41,7 @@ function mapMonitorRow(row: MonitorDbRow, channelIds: string[]): MonitorRecord {
     pushToken: row.pushToken ?? null,
     config: safeJsonParse<MonitorConfigExtra>(row.configJson, {}),
     notificationChannelIds: channelIds,
+    notificationDisabled: row.notificationDisabled === 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -116,6 +117,7 @@ export type UpsertMonitorInput = {
   pushToken?: string | null
   config?: MonitorConfigExtra
   notificationChannelIds?: string[]
+  notificationDisabled?: boolean
 }
 
 export async function upsertMonitor(
@@ -174,17 +176,25 @@ export async function upsertMonitor(
   const target = (input.target ?? '').trim()
   const configJson = JSON.stringify(input.config ?? {})
 
-  let channelIds = input.notificationChannelIds
-  if (channelIds === undefined) {
-    if (existing) {
-      channelIds = existing.notificationChannelIds
-    } else {
-      const defaults = await d1
-        .prepare('SELECT id FROM notification_channels WHERE is_default = 1')
-        .all<{ id: string }>()
-      channelIds = defaults.results.map((r) => r.id)
-    }
-  }
+  const requestedChannelIds =
+    input.notificationChannelIds !== undefined
+      ? normalizeStringList(input.notificationChannelIds).filter(Boolean)
+      : undefined
+
+  const notificationDisabled =
+    input.notificationDisabled !== undefined
+      ? Boolean(input.notificationDisabled)
+      : requestedChannelIds && requestedChannelIds.length > 0
+        ? false
+        : (existing?.notificationDisabled ?? false)
+
+  const channelIds = notificationDisabled
+    ? []
+    : requestedChannelIds !== undefined
+      ? requestedChannelIds
+      : existing
+        ? existing.notificationChannelIds
+        : []
 
   const statements: D1PreparedStatement[] = []
   if (existing) {
@@ -194,7 +204,7 @@ export async function upsertMonitor(
           `UPDATE monitors SET
             name = ?, type = ?, active = ?, group_name = ?, sort_order = ?, pinned = ?,
             interval_sec = ?, retry_interval_sec = ?, timeout_ms = ?, max_retries = ?, target = ?,
-            push_token = ?, config_json = ?, updated_at = ?
+            push_token = ?, config_json = ?, notification_disabled = ?, updated_at = ?
            WHERE id = ?`
         )
         .bind(
@@ -211,6 +221,7 @@ export async function upsertMonitor(
           target,
           pushToken,
           configJson,
+          notificationDisabled ? 1 : 0,
           now,
           id
         )
@@ -222,8 +233,8 @@ export async function upsertMonitor(
           `INSERT INTO monitors
             (id, name, type, active, group_name, sort_order, pinned, interval_sec, retry_interval_sec,
              timeout_ms, max_retries, retry_count, current_status, last_checked_at, last_status_change_at,
-             last_push_at, target, push_token, config_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?, ?, ?, ?, ?)`
+             last_push_at, target, push_token, config_json, notification_disabled, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           id,
@@ -241,6 +252,7 @@ export async function upsertMonitor(
           target,
           pushToken,
           configJson,
+          notificationDisabled ? 1 : 0,
           now,
           now
         )

@@ -12,7 +12,7 @@ import { listMaintenances } from './maintenances'
 import { listMonitors } from './monitors'
 import { getGlobalSettings, saveGlobalSettings, type SaveSettingsPatch } from './settings'
 import { listStatusPages } from './status-pages'
-import { runD1Batches } from './utils'
+import { chunkArray, normalizeStringList, runD1Batches } from './utils'
 
 const SECRET_TEMPLATE_RE = /\$\{[A-Z0-9_]+\}/
 
@@ -139,7 +139,11 @@ export async function importFullBackup(
 
   const now = Math.floor(Date.now() / 1000)
   const statements: D1PreparedStatement[] = []
-  const importedDefaultChannelIds: string[] = []
+  const hasExplicitSettingsDefaults = payload.settings?.defaultNotificationChannelIds !== undefined
+  const explicitDefaultList = normalizeStringList(
+    payload.settings?.defaultNotificationChannelIds ?? []
+  ).filter(Boolean)
+  const explicitDefaultSet = new Set(explicitDefaultList)
 
   if (Array.isArray(payload.notificationChannels)) {
     for (const ch of payload.notificationChannels) {
@@ -147,8 +151,13 @@ export async function importFullBackup(
       const id = ch.id?.trim() || `ch_${generateRandomToken(6)}`
       const existing = existingChannelMap.get(id)
       const active = ch.active !== false ? 1 : 0
-      const isDefault = ch.isDefault ? 1 : 0
-      if (isDefault === 1) importedDefaultChannelIds.push(id)
+      const isDefault = hasExplicitSettingsDefaults
+        ? explicitDefaultSet.has(id)
+          ? 1
+          : 0
+        : ch.isDefault
+          ? 1
+          : 0
 
       let mergedConfig: NotificationChannelConfig = { ...ch.config }
       if (isRedacted && existing) {
@@ -195,13 +204,21 @@ export async function importFullBackup(
           )
       )
     }
-  }
 
-  // Fallback default channel IDs for monitors without explicit notificationChannelIds
-  const existingDefaultIds = existingChannels.filter((c) => c.isDefault).map((c) => c.id)
-  const fallbackDefaultChannelIds = Array.from(
-    new Set([...existingDefaultIds, ...importedDefaultChannelIds])
-  )
+    if (hasExplicitSettingsDefaults) {
+      statements.push(d1.prepare('UPDATE notification_channels SET is_default = 0'))
+      for (const chunk of chunkArray(explicitDefaultList, 50)) {
+        const placeholders = chunk.map(() => '?').join(', ')
+        statements.push(
+          d1
+            .prepare(
+              `UPDATE notification_channels SET is_default = 1 WHERE id IN (${placeholders})`
+            )
+            .bind(...chunk)
+        )
+      }
+    }
+  }
 
   if (Array.isArray(payload.monitors)) {
     let nextSortOrder = existingMonitors.reduce((max, m) => Math.max(max, m.sortOrder), -1) + 1
@@ -252,6 +269,22 @@ export async function importFullBackup(
       }
       const configJson = JSON.stringify(mergedConfig)
 
+      const requestedChannelIds =
+        mon.notificationChannelIds !== undefined
+          ? normalizeStringList(mon.notificationChannelIds).filter(Boolean)
+          : undefined
+      const notificationDisabled =
+        mon.notificationDisabled !== undefined
+          ? Boolean(mon.notificationDisabled)
+          : requestedChannelIds && requestedChannelIds.length > 0
+            ? false
+            : (existing?.notificationDisabled ?? false)
+      const channelIds = notificationDisabled
+        ? []
+        : requestedChannelIds !== undefined
+          ? requestedChannelIds
+          : (existing?.notificationChannelIds ?? [])
+
       if (existing) {
         statements.push(
           d1
@@ -259,7 +292,7 @@ export async function importFullBackup(
               `UPDATE monitors SET
                 name = ?, type = ?, active = ?, group_name = ?, sort_order = ?, pinned = ?,
                 interval_sec = ?, retry_interval_sec = ?, timeout_ms = ?, max_retries = ?,
-                target = ?, push_token = ?, config_json = ?, updated_at = ?
+                target = ?, push_token = ?, config_json = ?, notification_disabled = ?, updated_at = ?
                WHERE id = ?`
             )
             .bind(
@@ -276,6 +309,7 @@ export async function importFullBackup(
               target,
               pushToken,
               configJson,
+              notificationDisabled ? 1 : 0,
               now,
               id
             )
@@ -287,8 +321,8 @@ export async function importFullBackup(
               `INSERT INTO monitors
                 (id, name, type, active, group_name, sort_order, pinned, interval_sec, retry_interval_sec,
                  timeout_ms, max_retries, retry_count, current_status, last_checked_at, last_status_change_at,
-                 last_push_at, target, push_token, config_json, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?, ?, ?, ?, ?)`
+                 last_push_at, target, push_token, config_json, notification_disabled, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -306,16 +340,12 @@ export async function importFullBackup(
               target,
               pushToken,
               configJson,
+              notificationDisabled ? 1 : 0,
               mon.createdAt || now,
               now
             )
         )
       }
-
-      const channelIds =
-        mon.notificationChannelIds !== undefined
-          ? mon.notificationChannelIds
-          : (existing?.notificationChannelIds ?? fallbackDefaultChannelIds)
 
       statements.push(d1.prepare('DELETE FROM monitor_notifications WHERE monitor_id = ?').bind(id))
       for (const chId of channelIds) {
@@ -423,5 +453,20 @@ export async function importFullBackup(
 
   if (statements.length > 0) {
     await runD1Batches(d1, statements)
+  }
+
+  if (!hasExplicitSettingsDefaults && Array.isArray(payload.notificationChannels)) {
+    const defaultChannels = await d1
+      .prepare('SELECT id FROM notification_channels WHERE is_default = 1 ORDER BY created_at ASC')
+      .all<{ id: string }>()
+    await d1
+      .prepare(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+      )
+      .bind(
+        'defaultNotificationChannelIds',
+        JSON.stringify(defaultChannels.results.map((r) => r.id))
+      )
+      .run()
   }
 }

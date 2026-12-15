@@ -37,6 +37,7 @@ const props = defineProps<{
   open: boolean
   monitor: MonitorRecord | null
   channels: NotificationChannel[]
+  defaultNotificationChannelIds?: string[]
   secretKeys: string[]
   groups?: string[]
 }>()
@@ -60,9 +61,35 @@ const TYPES = computed<{ value: MonitorType; label: string }[]>(() => [
   { value: 'push', label: t('admin.monitorForm.typePush') },
 ])
 
-const channelOptions = computed(() =>
-  props.channels.map((c) => ({ label: `${c.name} (${c.type})`, value: c.id }))
+const NOTIFICATION_NONE_VALUE = '__none__'
+
+const channelOptions = computed(() => [
+  { label: t('admin.monitorForm.notificationNone'), value: NOTIFICATION_NONE_VALUE },
+  ...props.channels.map((c) => ({
+    label: c.active ? `${c.name} (${c.type})` : `${c.name} (${c.type}) · ${t('common.disabled')}`,
+    value: c.id,
+  })),
+])
+
+const globalDefaultChannels = computed(() => {
+  const idSet = new Set(props.defaultNotificationChannelIds ?? [])
+  return props.channels.filter((c) => idSet.has(c.id))
+})
+
+const globalDefaultChannelNamesText = computed(() =>
+  globalDefaultChannels.value
+    .map((c) => (c.active ? c.name : `${c.name} (${t('common.disabled')})`))
+    .join(', ')
 )
+
+const notificationPlaceholder = computed(() => {
+  if (globalDefaultChannels.value.length > 0) {
+    return t('admin.monitorForm.notificationFollowGlobalPlaceholder', {
+      channels: globalDefaultChannelNamesText.value,
+    })
+  }
+  return t('admin.monitorForm.notificationChannelsPlaceholder')
+})
 
 const id = ref('')
 const name = ref('')
@@ -106,6 +133,37 @@ const publicUrl = ref('')
 const hideLatencyChart = ref(false)
 
 const selectedChannelIds = ref<string[]>([])
+
+const notificationHint = computed(() => {
+  if (selectedChannelIds.value.includes(NOTIFICATION_NONE_VALUE)) {
+    return t('admin.monitorForm.notificationHintDisabled')
+  }
+  if (selectedChannelIds.value.length > 0) {
+    return t('admin.monitorForm.notificationHintOverride')
+  }
+  if (globalDefaultChannels.value.length > 0) {
+    return t('admin.monitorForm.notificationHintFollowGlobal', {
+      channels: globalDefaultChannelNamesText.value,
+    })
+  }
+  return t('admin.monitorForm.notificationHintNoGlobal')
+})
+
+function onNotificationChannelsUpdate(rawValues: Array<string | number>) {
+  const nextValues = rawValues.map(String)
+  const prevHadNone = selectedChannelIds.value.includes(NOTIFICATION_NONE_VALUE)
+  const nextHasNone = nextValues.includes(NOTIFICATION_NONE_VALUE)
+
+  if (nextHasNone && !prevHadNone) {
+    selectedChannelIds.value = [NOTIFICATION_NONE_VALUE]
+  } else if (prevHadNone && nextHasNone && nextValues.length > 1) {
+    selectedChannelIds.value = nextValues.filter((v) => v !== NOTIFICATION_NONE_VALUE)
+  } else {
+    selectedChannelIds.value = nextValues.filter(
+      (v) => v !== NOTIFICATION_NONE_VALUE || nextValues.length === 1
+    )
+  }
+}
 
 const saving = ref(false)
 const testing = ref(false)
@@ -154,7 +212,9 @@ watch(
       description.value = mon.config.description || ''
       publicUrl.value = mon.config.url || ''
       hideLatencyChart.value = Boolean(mon.config.hideLatencyChart)
-      selectedChannelIds.value = [...mon.notificationChannelIds]
+      selectedChannelIds.value = mon.notificationDisabled
+        ? [NOTIFICATION_NONE_VALUE]
+        : [...mon.notificationChannelIds]
     } else {
       id.value = ''
       name.value = ''
@@ -186,7 +246,7 @@ watch(
       description.value = ''
       publicUrl.value = ''
       hideLatencyChart.value = false
-      selectedChannelIds.value = props.channels.filter((c) => c.isDefault).map((c) => c.id)
+      selectedChannelIds.value = []
     }
   },
   { immediate: true }
@@ -252,6 +312,11 @@ function buildPayload() {
   if (publicUrl.value.trim()) config.url = publicUrl.value.trim()
   if (hideLatencyChart.value) config.hideLatencyChart = true
 
+  const notificationDisabled = selectedChannelIds.value.includes(NOTIFICATION_NONE_VALUE)
+  const notificationChannelIds = notificationDisabled
+    ? []
+    : selectedChannelIds.value.filter((v) => v !== NOTIFICATION_NONE_VALUE)
+
   return {
     id: id.value.trim() || undefined,
     name: name.value.trim(),
@@ -264,7 +329,8 @@ function buildPayload() {
     target: type.value === 'push' ? '' : target.value.trim(),
     pushToken: type.value === 'push' ? pushToken.value.trim() || undefined : null,
     config,
-    notificationChannelIds: selectedChannelIds.value,
+    notificationChannelIds,
+    notificationDisabled,
   }
 }
 
@@ -438,14 +504,22 @@ async function copyPushUrl() {
           <!-- Notifications & Display -->
           <NTabPane name="display" :tab="t('admin.monitorForm.tabNotifyDisplay')">
             <div class="space-y-4 pt-1">
-              <NFormItem :label="t('admin.monitorForm.notificationChannels')">
-                <NSelect
-                  v-model:value="selectedChannelIds"
-                  multiple
-                  :options="channelOptions"
-                  :placeholder="t('admin.monitorForm.notificationChannelsPlaceholder')"
-                />
-              </NFormItem>
+              <div>
+                <NFormItem :label="t('admin.monitorForm.notificationChannels')">
+                  <NSelect
+                    :value="selectedChannelIds"
+                    multiple
+                    clearable
+                    :options="channelOptions"
+                    :placeholder="notificationPlaceholder"
+                    data-testid="monitor-notification-select"
+                    @update:value="onNotificationChannelsUpdate"
+                  />
+                </NFormItem>
+                <p class="mt-1.5 text-[11px] text-slate-400">
+                  {{ notificationHint }}
+                </p>
+              </div>
               <div class="grid gap-3 sm:grid-cols-2">
                 <NFormItem :label="t('admin.monitorForm.publicUrl')">
                   <NInput

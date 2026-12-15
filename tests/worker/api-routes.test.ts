@@ -398,4 +398,107 @@ describe('worker/app Hono API routes', () => {
     }
     expect(dashJson.settings.webdav.password).toBe('super-secret-webdav-pw')
   })
+
+  it('syncs global default notification settings and persists/clones monitor notificationDisabled state', async () => {
+    const ch1Res = await req('/api/admin/notifications', {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id: 'ch-one',
+        name: 'Slack One',
+        type: 'slack',
+        active: true,
+        isDefault: false,
+        config: { webhookUrl: 'https://hooks.slack.com/1' },
+      }),
+    })
+    expect(ch1Res.status).toBe(201)
+
+    const ch2Res = await req('/api/admin/notifications', {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id: 'ch-two',
+        name: 'Slack Two',
+        type: 'slack',
+        active: true,
+        isDefault: true,
+        config: { webhookUrl: 'https://hooks.slack.com/2' },
+      }),
+    })
+    expect(ch2Res.status).toBe(201)
+
+    // PUT /api/admin/settings updates defaultNotificationChannelIds and syncs channel.isDefault
+    const settingsRes = await req('/api/admin/settings', {
+      method: 'PUT',
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        defaultNotificationChannelIds: ['ch-one'],
+      }),
+    })
+    expect(settingsRes.status).toBe(200)
+    const settingsBody = (await settingsRes.json()) as {
+      settings: { defaultNotificationChannelIds: string[] }
+    }
+    expect(settingsBody.settings.defaultNotificationChannelIds).toEqual(['ch-one'])
+
+    // Create monitor with notificationDisabled: true
+    const monCreateRes = await req('/api/admin/monitors', {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id: 'silent-api',
+        name: 'Silent API',
+        type: 'http',
+        target: 'https://silent.example.com',
+        notificationDisabled: true,
+        notificationChannelIds: ['ch-one'],
+      }),
+    })
+    expect(monCreateRes.status).toBe(201)
+    const monCreateBody = (await monCreateRes.json()) as {
+      monitor: { notificationDisabled: boolean; notificationChannelIds: string[] }
+    }
+    expect(monCreateBody.monitor.notificationDisabled).toBe(true)
+    expect(monCreateBody.monitor.notificationChannelIds).toEqual([])
+
+    // Clone preserves notificationDisabled: true
+    const cloneRes = await req('/api/admin/monitors/silent-api/clone', {
+      method: 'POST',
+      headers: adminHeaders(),
+    })
+    expect(cloneRes.status).toBe(201)
+    const cloneBody = (await cloneRes.json()) as {
+      monitor: { id: string; notificationDisabled: boolean }
+    }
+    expect(cloneBody.monitor.notificationDisabled).toBe(true)
+
+    // PUT /api/admin/monitors/:id can re-enable notifications to follow global default
+    const monUpdateRes = await req('/api/admin/monitors/silent-api', {
+      method: 'PUT',
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        name: 'Silent API',
+        type: 'http',
+        target: 'https://silent.example.com',
+        notificationDisabled: false,
+        notificationChannelIds: [],
+      }),
+    })
+    expect(monUpdateRes.status).toBe(200)
+    const monUpdateBody = (await monUpdateRes.json()) as {
+      monitor: { notificationDisabled: boolean; notificationChannelIds: string[] }
+    }
+    expect(monUpdateBody.monitor.notificationDisabled).toBe(false)
+    expect(monUpdateBody.monitor.notificationChannelIds).toEqual([])
+
+    const dashRes = await req('/api/admin/dashboard', { headers: adminHeaders() })
+    const dashJson = (await dashRes.json()) as {
+      notificationChannels: Array<{ id: string; isDefault: boolean }>
+      settings: { defaultNotificationChannelIds: string[] }
+    }
+    expect(dashJson.settings.defaultNotificationChannelIds).toEqual(['ch-one'])
+    expect(dashJson.notificationChannels.find((c) => c.id === 'ch-one')?.isDefault).toBe(true)
+    expect(dashJson.notificationChannels.find((c) => c.id === 'ch-two')?.isDefault).toBe(false)
+  })
 })

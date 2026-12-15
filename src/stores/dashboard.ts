@@ -46,6 +46,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     timezone: 'UTC',
     heartbeatRetentionDays: 14,
     defaultStatusPageSlug: 'default',
+    defaultNotificationChannelIds: [],
     groupOrder: [],
     pinnedGroups: [],
     webdav: createDefaultWebDavConfig(),
@@ -122,6 +123,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
       maintenances.value = data.maintenances
       settings.value = {
         ...data.settings,
+        defaultNotificationChannelIds: data.settings.defaultNotificationChannelIds ?? [],
         groupOrder: data.settings.groupOrder ?? [],
         pinnedGroups: data.settings.pinnedGroups ?? [],
         webdav: data.settings.webdav
@@ -156,6 +158,13 @@ export const useDashboardStore = defineStore('dashboard', () => {
       settings.value.timezone = data.settings.timezone
       settings.value.heartbeatRetentionDays = data.settings.heartbeatRetentionDays
       settings.value.defaultStatusPageSlug = data.settings.defaultStatusPageSlug
+      settings.value.defaultNotificationChannelIds =
+        data.settings.defaultNotificationChannelIds ?? []
+      const defaultSet = new Set(settings.value.defaultNotificationChannelIds)
+      notificationChannels.value = notificationChannels.value.map((ch) => ({
+        ...ch,
+        isDefault: defaultSet.has(ch.id),
+      }))
     }
     return settings.value
   }
